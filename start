@@ -1,6 +1,9 @@
 #!/bin/bash
 set -eu
 python3 /opt/status.py
+if [[ $ENABLE_SCAN == true && ! -x /usr/bin/epsonscan2 ]]; then
+    install-scanner
+fi
 mkdir -p /run/dbus /run/cups
 dbus-uuidgen --ensure
 dbus-daemon --system

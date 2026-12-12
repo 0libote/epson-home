@@ -1,0 +1,16 @@
+#!/bin/bash
+set -eu
+archive=/var/lib/epson-home/epsonscan2-6.7.80.0.tar.gz
+digest=e403d8338f4705b28244b8eef6833ae8a29a932f234b15b429798c78b5d70f01
+mkdir -p /var/lib/epson-home
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+if ! echo "$digest  $archive" | sha256sum -c --status 2>/dev/null; then
+    curl -fsSL --retry 2 --max-time 90 -A Firefox \
+        https://download3.ebz.epson.net/dsc/f/03/00/17/08/12/9f3fec0ae80aa5c36f5170377ebcc38c93251e23/epsonscan2-bundle-6.7.80.0.x86_64.deb.tar.gz \
+        -o "$work/bundle"
+    echo "$digest  $work/bundle" | sha256sum -c -
+    mv "$work/bundle" "$archive"
+fi
+tar xf "$archive" -C "$work"
+dpkg -i "$work"/epsonscan2-bundle-*/*/*.deb
