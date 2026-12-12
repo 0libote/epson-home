@@ -63,10 +63,10 @@ def parse_devices(output, interface, network, local):
 
 def discover():
     # Avahi's --terminate can finish before a sleeping printer answers the first query.
-    browse = subprocess.run(["timeout", "6", "avahi-browse", "-rp", "_ipp._tcp"],
-                            stdout=subprocess.PIPE, text=True, errors="replace", timeout=10)
+    browse = subprocess.run(["timeout", "-s", "INT", "6", "avahi-browse", "-rp", "_ipp._tcp"],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", timeout=10)
     if browse.returncode not in (0, 124):
-        browse.check_returncode()
+        raise ValueError(browse.stderr.strip() or "Avahi discovery failed")
     return parse_devices(browse.stdout, os.environ["LAN_INTERFACE"], IPv4Network(os.environ["LAN_CIDR"]),
                          os.environ["LAN_IP"])
 
