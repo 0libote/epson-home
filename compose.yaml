@@ -1,0 +1,31 @@
+services:
+  epson:
+    build:
+      context: .
+      args:
+        ENABLE_SCAN: ${ENABLE_SCAN:-false}
+    network_mode: host
+    hostname: epson-home
+    restart: unless-stopped
+    init: true
+    environment:
+      LAN_IP: ${LAN_IP:?Run ./setup first}
+      LAN_CIDR: ${LAN_CIDR:?Run ./setup first}
+      LAN_INTERFACE: ${LAN_INTERFACE:?Run ./setup first}
+      EPSON_HOST: ${EPSON_HOST:?Run ./setup first}
+      ENABLE_SCAN: ${ENABLE_SCAN:-false}
+      SHOW_INK: ${SHOW_INK:-false}
+    tmpfs:
+      - /run
+      - /tmp:size=192m,mode=1777
+      - /var/spool/cups:size=256m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://$$LAN_IP:8096/health && avahi-resolve -4 -n epson-home.local"]
+      start_period: 10s
+      interval: 30s
+      timeout: 6s
+      retries: 3
+    logging:
+      options:
+        max-size: 5m
+        max-file: "2"

@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+import json
+import os
+import subprocess
+import sys
+from ipaddress import IPv4Address, IPv4Interface
+from pathlib import Path
+
+
+def run(*args):
+    return json.loads(subprocess.check_output(["ip", "-j", "-4", *args]))[0]
+
+
+def confirm(message):
+    return input(message + " [y/N] ").strip().lower() in ("y", "yes")
+
+
+def configure():
+    printer = IPv4Address(input("Epson XP-2200 IPv4 address: ").strip())
+    route = run("route", "get", str(printer))
+    interface = route["dev"]
+    addresses = run("addr", "show", "dev", interface)["addr_info"]
+    network = next(IPv4Interface(f"{a['local']}/{a['prefixlen']}") for a in addresses
+                   if a["local"] == route["prefsrc"])
+    if (not network.ip.is_private or network.ip.is_loopback or network.ip.is_link_local
+            or printer not in network.network or printer == network.ip or "gateway" in route):
+        sys.exit("Use a printer and a Linux host on the same private IPv4 LAN.")
+    print(f"Share printing with {network.network} via {interface} on {network.ip}.")
+    print("Anyone on this LAN can use enabled features without a password.")
+    scan = confirm("Allow scanning the glass over HTTP and download Epson Scan 2 with its proprietary plugin?")
+    ink = confirm("Read estimated ink levels from Epson Web Config and share them on the LAN?")
+    if not confirm("Save these settings to .env and start Epson Home?"):
+        sys.exit("Cancelled without changing settings.")
+    with open(".env", "x") as config:
+        config.write(f"LAN_IP={network.ip}\nLAN_CIDR={network.network}\nLAN_INTERFACE={interface}\n"
+                     f"EPSON_HOST={printer}\nENABLE_SCAN={str(scan).lower()}\nSHOW_INK={str(ink).lower()}\n")
+
+
+if __name__ == "__main__":
+    os.chdir(Path(__file__).resolve().parent)
+    os.umask(0o077)
+    try:
+        subprocess.run(["docker", "compose", "version"], check=True)
+        if not Path(".env").exists():
+            configure()
+        else:
+            print("Using existing .env settings. Edit that file to change them.")
+        subprocess.run(["docker", "compose", "up", "-d", "--build", "--wait"], check=True)
+        print("Dashboard: http://" + next(line.split("=", 1)[1] for line in
+              Path(".env").read_text().splitlines() if line.startswith("LAN_IP=")) + ":8096/")
+    except (ValueError, KeyError, IndexError, StopIteration, OSError, subprocess.CalledProcessError) as error:
+        sys.exit(f"Setup failed. Check the printer IP, iproute2 and Docker Compose. {error}")

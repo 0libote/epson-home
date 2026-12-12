@@ -1,0 +1,38 @@
+#!/bin/bash
+set -eu
+python3 /opt/status.py
+mkdir -p /run/dbus /run/cups
+dbus-uuidgen --ensure
+dbus-daemon --system
+sed -i "s/use-ipv6=yes/use-ipv6=no/; /^allow-interfaces=/d; /^\[server\]/a allow-interfaces=$LAN_INTERFACE" /etc/avahi/avahi-daemon.conf
+avahi-daemon --daemonize --no-chroot
+
+sed -e "s/^Listen localhost:631/Listen 127.0.0.1:631\nListen $LAN_IP:631/" \
+    -e "/^<Location \/>$/a Allow from $LAN_CIDR" \
+    /usr/share/cups/cupsd.conf.default > /etc/cups/cupsd.conf
+cat >> /etc/cups/cupsd.conf <<SETTINGS
+ServerAlias epson-home.local $LAN_IP
+PreserveJobHistory No
+PreserveJobFiles No
+MaxRequestSize 104857600
+SETTINGS
+cupsd -t
+cupsd -f &
+scheduler=$!
+for attempt in {1..30}; do
+    lpstat -r | grep -q 'is running' && break
+    sleep 0.2
+done
+model=escpr:0/cups/model/epson-inkjet-printer-escpr/Epson-XP-2200_Series-epson-escpr-en.ppd
+lpadmin -p Epson -E -D 'Epson Home' -L Home -m "$model" \
+    -v "ipp://$EPSON_HOST:631/ipp/print?version=1.1" \
+    -o printer-is-shared=true -o PageSize=A4 -o printer-error-policy=retry-job
+lpadmin -d Epson
+mkdir -p /tmp/scan
+chown nobody:nogroup /tmp/scan
+setpriv --reuid=nobody --regid=nogroup --clear-groups --no-new-privs \
+    env HOME=/tmp/scan python3 /opt/scan.py &
+scanner=$!
+trap 'kill "$scheduler" "$scanner" 2>/dev/null || true' EXIT
+trap 'exit 0' TERM INT
+wait -n "$scheduler" "$scanner"

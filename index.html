@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Epson Home · XP-2200</title>
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#f6f6f2;color:#202923;font:16px/1.5 system-ui,sans-serif}
+main{max-width:970px;margin:auto;padding:5vh 24px}
+header,.row,footer,label,.reading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{margin-bottom:26px}
+.brand{display:flex;align-items:center;gap:10px;font-size:19px;font-weight:700;letter-spacing:-.04em}
+.mark{width:32px;height:32px;border-radius:11px;background:#193e32;display:grid;place-items:center;color:#baf1b1}
+.hero{background:#163e34;color:#fff;border-radius:24px;padding:32px 36px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.art{width:29%;max-width:216px}
+h1,h2,p{margin:0}
+h1{font-size:clamp(27px,4vw,40px);letter-spacing:-.05em;line-height:1.2;margin:8px 0 12px}
+h2{font-size:22px;letter-spacing:-.04em}
+small,.muted,p,footer{font-size:14px;color:#58655e}
+.hero p{color:#ceded6}
+#printer{font-size:14px;font-weight:600;color:#c8f6bc}
+#printer:before{content:'';display:inline-block;width:9px;height:9px;background:currentColor;border-radius:50%;margin-right:8px}
+#printer.warn{color:#ffdb9c}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:18px;margin-top:18px}
+section,form{padding:26px;background:white;border-radius:20px;border:1px solid #e3e6df}
+.queue{margin-top:18px}
+a,button,select{font:inherit;color:inherit}
+button,select,.link{border:1px solid #dce2dc;border-radius:10px;padding:10px 14px;background:white;font-size:14px;font-weight:600;cursor:pointer}
+button:hover,.link:hover{background:#edf4ed}
+button:disabled{opacity:.7;cursor:wait}
+.link{color:#164d38;text-decoration:none;white-space:nowrap}
+#refresh{display:flex;align-items:center;gap:7px}
+#queueState{margin-top:4px}
+.reading{font-size:14px;font-weight:550;margin:19px 0 7px}
+.track{height:10px;border-radius:6px;background:#eef0ee;overflow:hidden}
+.fill{height:100%;border-radius:6px}
+label{font-size:14px;font-weight:550;margin-top:14px}
+select{width:55%;background:#f7f8f6}
+form p,section p{margin-top:5px}
+form button{width:100%;color:white;background:#186248;padding:13px;margin-top:20px;border:0}
+form button:hover{background:#144c39}
+output{display:block;font-size:14px;text-align:center}
+output:not(:empty){margin-top:12px}
+footer{margin:18px 4px;flex-wrap:wrap}
+@media(max-width:600px){
+ main{padding:20px 14px}
+ .hero,section,form{padding:20px}
+ header{margin-bottom:16px}
+ .art{width:25%}
+ .queue{align-items:start;flex-wrap:wrap}
+ .hero p{font-size:13px}
+}
+</style>
+<main>
+<header>
+  <div class="brand"><span class="mark"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 8V3h12v5M6 17H3V8h18v9h-3M6 14h12v7H6zM16 11h2"/></svg></span>Epson Home</div>
+  <button id="refresh"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 4v6h-6M20 10a8.5 8.5 0 1 0 0 5"/></svg>Refresh</button>
+</header>
+<div class="hero">
+  <div>
+    <div id="printer" aria-live="polite">Checking printer…</div>
+    <h1>Epson XP-2200</h1>
+    <p>Choose <b>Epson Home</b> in your device’s print menu.</p>
+  </div>
+  <svg class="art" viewBox="0 0 220 158" aria-hidden="true">
+    <ellipse cx="111" cy="137" rx="96" ry="9" fill="#112e27"/>
+    <path d="M45 61 37 17H177L174 61" fill="#77988b"/>
+    <path d="M56 57 50 3H164L166 57" fill="#f1f6ea"/>
+    <path d="M10 74 33 41H186L210 74" fill="#a1b9ae"/>
+    <rect x="10" y="71" width="200" height="63" rx="10" fill="#527567"/>
+    <rect x="10" y="71" width="200" height="26" rx="8" fill="#bfd2c7"/>
+    <circle cx="28" cy="84" r="6" fill="#265244"/><circle cx="28" cy="84" r="3" fill="#c1ff97"/>
+    <path d="M45 84h8m5 0h8m5 0h8" stroke="#527567" stroke-width="4"/>
+    <rect x="42" y="104" width="136" height="22" rx="4" fill="#18372f"/>
+    <path d="M54 112H166L182 151H38Z" fill="#fffef5"/>
+    <path d="M65 120H86L82 142H59Z" fill="#212c31"/>
+    <path d="M89 120H109V142H86Z" fill="#20addb"/>
+    <path d="M112 120H132L135 142H112Z" fill="#e65091"/>
+    <path d="M135 120H155L161 142H139Z" fill="#ffda4b"/>
+  </svg>
+</div>
+<section class="row queue">
+  <div><h2>Print queue</h2><p id="queueState">Checking queue…</p></div>
+  <a class="link" id="queue">View jobs ↗</a>
+</section>
+<div class="grid">
+  <section hidden id="ink">
+    <h2>Ink levels</h2>
+    <p>Estimates reported by the printer</p>
+    <div id="levels"></div>
+  </section>
+  <form hidden>
+    <h2>Scan a page</h2>
+    <p>Place the page face down and close the lid.</p>
+    <label>File type<select name="format"><option value="pdf">PDF</option><option value="jpg">JPEG</option></select></label>
+    <label>Colour<select name="mode"><option value="Color">Colour</option><option value="Grayscale">Greyscale</option></select></label>
+    <label>Resolution<select name="dpi"><option value="100">100 dpi</option><option value="200" selected>200 dpi</option><option value="300">300 dpi</option></select></label>
+    <button>Scan A4 and download</button>
+    <output aria-live="polite"></output>
+  </form>
+</div>
+<footer><span>Local network only</span><span id="updated"></span></footer>
+</main>
+<script>
+const byId = id => document.getElementById(id)
+const form = document.querySelector('form')
+const statusText = document.querySelector('output')
+const button = form.querySelector('button')
+byId('queue').href = 'http://' + location.hostname + ':631/printers/Epson'
+const cartridges = [
+  ['BK', 'Black', '#27302f'], ['C', 'Cyan', '#0aa9da'],
+  ['M', 'Magenta', '#e44288'], ['Y', 'Yellow', '#f6c721']
+]
+function renderInk(ink) {
+  byId('ink').hidden = !ink
+  const levels = byId('levels')
+  levels.replaceChildren()
+  if (!ink) return
+  for (const [key, name, color] of cartridges) {
+    const value = ink[key]
+    const reading = document.createElement('div')
+    reading.className = 'reading'
+    const number = document.createElement('span')
+    number.textContent = value == null ? 'Unavailable' : value + '%'
+    reading.append(name, number)
+    const track = document.createElement('div')
+    track.className = 'track'
+    const fill = document.createElement('div')
+    fill.className = 'fill'
+    fill.style.background = color
+    fill.style.width = (value ?? 0) + '%'
+    track.append(fill)
+    levels.append(reading, track)
+  }
+}
+async function refresh() {
+  const control = byId('refresh')
+  if (control.disabled) return
+  control.disabled = true
+  try {
+    const response = await fetch('/api/status')
+    if (!response.ok) throw Error()
+    const data = await response.json()
+    byId('printer').textContent = data.printer
+    byId('printer').classList.toggle('warn', !['Idle', 'Printing', 'Online'].includes(data.printer))
+    const count = data.jobs == null ? '' : ' · ' + data.jobs + (data.jobs === 1 ? ' active job' : ' active jobs')
+    byId('queueState').textContent = data.queue + count
+    renderInk(data.ink)
+    form.hidden = !data.scan
+    byId('updated').textContent = 'Checked at ' + new Date().toLocaleTimeString()
+  } catch {
+    byId('printer').textContent = 'Status unavailable'
+    byId('printer').classList.add('warn')
+    byId('queueState').textContent = 'Unavailable'
+    byId('updated').textContent = 'Check your network and refresh.'
+    renderInk(null)
+  } finally {
+    control.disabled = false
+  }
+}
+byId('refresh').onclick = refresh
+refresh()
+setInterval(() => { if (!document.hidden) refresh() }, 60000)
+let previousDownload
+form.onsubmit = async event => {
+  event.preventDefault()
+  const options = new URLSearchParams(new FormData(form))
+  button.disabled = true
+  statusText.textContent = 'Scanning… Keep this tab open.'
+  try {
+    const response = await fetch('/scan', {method:'POST', headers:{'X-Scan':'1'}, body:options})
+    if (response.status === 409) {
+      statusText.textContent = 'Another scan is in progress. Try again shortly.'
+      return
+    }
+    if (!response.ok) throw Error()
+    const file = document.createElement('a')
+    if (previousDownload) URL.revokeObjectURL(previousDownload)
+    file.href = URL.createObjectURL(await response.blob())
+    previousDownload = file.href
+    file.download = 'scan.' + options.get('format')
+    file.textContent = 'Download again'
+    statusText.replaceChildren('Scan complete. ', file)
+    file.click()
+  } catch {
+    statusText.textContent = 'Scan failed. Check the printer is on and connected, then try again.'
+  } finally {
+    button.disabled = false
+    refresh()
+  }
+}
+</script>
+</html>

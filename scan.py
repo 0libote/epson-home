@@ -1,0 +1,96 @@
+import os
+import json
+from ipaddress import IPv4Address
+import subprocess
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
+from pathlib import Path
+from threading import Lock
+from urllib.parse import parse_qs
+
+from status import printer_ip, status, validate
+
+network = validate(os.environ)
+
+address = os.environ["LAN_IP"]
+hosts = {f"{address}:8096", "epson-home.local:8096"}
+home = Path.home() / ".epsonscan2" / "Network"
+home.mkdir(parents=True, exist_ok=True)
+busy = Lock()
+page = Path(__file__).with_name("index.html").read_bytes()
+
+
+def scan(mode, dpi, extension):
+    from PIL import Image
+
+    ip = printer_ip()
+    (home / "epsonscan2.conf").write_text(f"[Network]\n{ip}\n")
+    data = subprocess.check_output([
+        "scanimage", "-d", f"epsonscan2:networkscanner:esci2:network:{ip}",
+        "--resolution", dpi, "--scan-area", "A4", "--mode", mode, "--format=jpeg",
+    ], timeout=150)
+    with Image.open(BytesIO(data)) as image:
+        image.load()
+        if extension == "jpg":
+            return data
+        output = BytesIO()
+        image.save(output, "PDF", resolution=int(dpi), quality=92)
+        return output.getvalue()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def allowed(self):
+        return IPv4Address(self.client_address[0]) in network and self.headers.get("Host") in hosts
+
+    def reply(self, data, mime="text/plain", filename=None):
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if filename:
+            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if not self.allowed():
+            return self.send_error(403)
+        if self.path == "/":
+            return self.reply(page, "text/html; charset=utf-8")
+        if self.path == "/api/status":
+            return self.reply(json.dumps(status()).encode(), "application/json")
+        if self.path == "/health":
+            try:
+                subprocess.run(["lpstat", "-p", "Epson"], stdout=subprocess.DEVNULL,
+                               check=True, timeout=3)
+            except (OSError, subprocess.SubprocessError):
+                return self.send_error(503)
+            return self.reply(b"OK")
+        self.send_error(404)
+
+    def do_POST(self):
+        if (os.environ["ENABLE_SCAN"] != "true" or not self.allowed() or self.path != "/scan"
+                or self.headers.get("Origin") != "http://" + self.headers["Host"]
+                or self.headers.get("X-Scan") != "1"):
+            return self.send_error(403)
+        length = self.headers.get("Content-Length", "")
+        if not length.isdecimal() or len(length) > 3:
+            return self.send_error(400)
+        options = parse_qs(self.rfile.read(int(length)).decode(errors="replace"))
+        mode, dpi, fmt = (options.get(k, [""])[0] for k in ("mode", "dpi", "format"))
+        if mode not in ("Color", "Grayscale") or dpi not in ("100", "200", "300") or fmt not in ("pdf", "jpg"):
+            return self.send_error(400)
+        if not busy.acquire(False):
+            return self.send_error(409)
+        try:
+            data = scan(mode, dpi, fmt)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return self.send_error(503)
+        finally:
+            busy.release()
+        self.reply(data, "application/pdf" if fmt == "pdf" else "image/jpeg", "scan." + fmt)
+
+
+ThreadingHTTPServer((address, 8096), Handler).serve_forever()
