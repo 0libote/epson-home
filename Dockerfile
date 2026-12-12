@@ -4,5 +4,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
 ADD --checksum=sha256:b60e52cc0c7e7ca22b081c33820c759a3009e58509085cdcd4e21ce7fa8ab1d9 https://deb.debian.org/debian/pool/main/e/epson-inkjet-printer-escpr/printer-driver-escpr_1.8.10-1_amd64.deb /tmp/driver.deb
 RUN dpkg -i /tmp/driver.deb && rm /tmp/driver.deb
 COPY start install-scanner /usr/local/bin/
-COPY printer.test status.py scan.py index.html /opt/
-CMD ["/usr/local/bin/start"]
+COPY device.py model.test printer.test status.py scan.py index.html /opt/
+HEALTHCHECK --interval=30s --timeout=6s --start-period=100s --retries=3 \
+    CMD curl -fsS "http://$(cat /run/epson-ip):8096/health" && avahi-resolve -4 -n epson-home.local
+ENTRYPOINT ["/usr/local/bin/start"]

@@ -19,7 +19,7 @@ def validate(env):
         raise ValueError("LAN_IP must be inside LAN_CIDR")
     if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}", env["LAN_INTERFACE"]):
         raise ValueError("Invalid LAN_INTERFACE")
-    host = env["EPSON_HOST"]
+    host = env.get("EPSON_HOST") or env["LAN_IP"]
     if not re.fullmatch(r"[a-zA-Z0-9-]{1,63}\.local", host, re.I):
         if IPv4Address(host) not in network:
             raise ValueError("Printer must be on the configured LAN")
@@ -77,7 +77,7 @@ def printer_status(ip):
 
 
 def snapshot():
-    result = {"printer": "Unreachable", "queue": "Unavailable", "jobs": None,
+    result = {"model": os.environ.get("EPSON_MODEL"), "printer": "Unreachable", "queue": "Unavailable", "jobs": None,
               "scan": os.environ["ENABLE_SCAN"] == "true"}
     try:
         queue = command("lpstat", "-p", "Epson", "-a", "Epson", "-o", "Epson")

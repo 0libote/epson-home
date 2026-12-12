@@ -32,7 +32,7 @@ class StatusTests(unittest.TestCase):
     @patch("status.command", return_value="Epson accepting requests\nenabled since\nEpson-4 private")
     def test_optional_features_and_private_job_details(self, command, printer, ink):
         with patch.dict(os.environ, self.env):
-            self.assertEqual(status.snapshot(), {"printer": "Idle", "queue": "Accepting jobs",
+            self.assertEqual(status.snapshot(), {"model": None, "printer": "Idle", "queue": "Accepting jobs",
                                                  "jobs": 1, "scan": False})
             ink.assert_not_called()
             os.environ["SHOW_INK"] = "true"

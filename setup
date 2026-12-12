@@ -16,7 +16,22 @@ def confirm(message):
 
 
 def configure():
-    printer = IPv4Address(input("Epson XP-2200 IPv4 address: ").strip())
+    print("Looking for Epson printers on the LAN…", flush=True)
+    devices = json.loads(subprocess.check_output(
+        ["docker", "compose", "run", "--rm", "--no-deps", "-T", "epson", "discover"]))
+    for index, device in enumerate(devices, 1):
+        label = device["profile"] or device["model"]
+        print(f"{index}. {label!r} at {device['ip']}")
+    if devices:
+        default = " [1]" if len(devices) == 1 else ""
+        choice = input(f"Choose a number or enter an IPv4 address{default}: ").strip()
+        if not choice and default:
+            choice = "1"
+    else:
+        choice = input("No printers found. Enter the Epson IPv4 address: ").strip()
+    selected = devices[int(choice) - 1] if choice.isdecimal() and 1 <= int(choice) <= len(devices) else None
+    printer = IPv4Address(selected["ip"] if selected else choice)
+    host = selected["host"] if selected else printer
     route = run("route", "get", str(printer))
     interface = route["dev"]
     addresses = run("addr", "show", "dev", interface)["addr_info"]
@@ -33,7 +48,7 @@ def configure():
         sys.exit("Cancelled without changing settings.")
     with open(".env", "x") as config:
         config.write(f"LAN_IP={network.ip}\nLAN_CIDR={network.network}\nLAN_INTERFACE={interface}\n"
-                     f"EPSON_HOST={printer}\nENABLE_SCAN={str(scan).lower()}\nSHOW_INK={str(ink).lower()}\n")
+                     f"EPSON_HOST={host}\nENABLE_SCAN={str(scan).lower()}\nSHOW_INK={str(ink).lower()}\n")
 
 
 if __name__ == "__main__":
@@ -45,7 +60,7 @@ if __name__ == "__main__":
             configure()
         else:
             print("Using existing .env settings. Edit that file to change them.")
-        subprocess.run(["docker", "compose", "up", "-d", "--build", "--wait"], check=True)
+        subprocess.run(["docker", "compose", "up", "-d", "--wait", "--wait-timeout", "240"], check=True)
         print("Dashboard: http://" + next(line.split("=", 1)[1] for line in
               Path(".env").read_text().splitlines() if line.startswith("LAN_IP=")) + ":8096/")
     except (ValueError, KeyError, IndexError, StopIteration, OSError, subprocess.CalledProcessError) as error:

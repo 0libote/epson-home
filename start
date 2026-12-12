@@ -1,14 +1,34 @@
 #!/bin/bash
 set -eu
-python3 /opt/status.py
-if [[ $ENABLE_SCAN == true && ! -x /usr/bin/epsonscan2 ]]; then
-    install-scanner
-fi
+export ENABLE_SCAN=${ENABLE_SCAN:-false} SHOW_INK=${SHOW_INK:-false}
+if [[ ${1:-} == models ]]; then exec python3 /opt/device.py models; fi
+python3 /opt/device.py network >/tmp/lan
+mapfile -t lan </tmp/lan
+export LAN_IP=${lan[0]} LAN_CIDR=${lan[1]} LAN_INTERFACE=${lan[2]}
+echo "$LAN_IP" >/run/epson-ip
 mkdir -p /run/dbus /run/cups
 dbus-uuidgen --ensure
 dbus-daemon --system
-sed -i "s/use-ipv6=yes/use-ipv6=no/; /^allow-interfaces=/d; /^\[server\]/a allow-interfaces=$LAN_INTERFACE" /etc/avahi/avahi-daemon.conf
+cat >/etc/avahi/avahi-daemon.conf <<AVAHI
+[server]
+host-name=epson-home
+use-ipv6=no
+allow-interfaces=$LAN_INTERFACE
+[publish]
+publish-aaaa-on-ipv4=no
+AVAHI
+if [[ ${1:-} == discover ]]; then
+    sed -i '/^\[publish\]/a disable-publishing=yes' /etc/avahi/avahi-daemon.conf
+    avahi-daemon --daemonize --no-chroot
+    exec python3 /opt/device.py discover
+fi
 avahi-daemon --daemonize --no-chroot
+python3 /opt/device.py select >/tmp/device
+mapfile -t device </tmp/device
+export EPSON_HOST=${device[0]} EPSON_MODEL=${device[1]}
+if [[ $ENABLE_SCAN == true && ! -x /usr/bin/epsonscan2 ]]; then
+    install-scanner
+fi
 
 sed -e "s/^Listen localhost:631/Listen 127.0.0.1:631\nListen $LAN_IP:631/" \
     -e "/^<Location \/>$/a Allow from $LAN_CIDR" \
@@ -26,7 +46,7 @@ for attempt in {1..30}; do
     lpstat -r | grep -q 'is running' && break
     sleep 0.2
 done
-model=escpr:0/cups/model/epson-inkjet-printer-escpr/Epson-XP-2200_Series-epson-escpr-en.ppd
+model=${device[2]}
 lpadmin -p Epson -E -D 'Epson Home' -L Home -m "$model" \
     -v "ipp://$EPSON_HOST:631/ipp/print?version=1.1" \
     -o printer-is-shared=true -o PageSize=A4 -o printer-error-policy=retry-job

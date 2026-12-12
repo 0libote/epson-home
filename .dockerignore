@@ -5,3 +5,5 @@
 !status.py
 !printer.test
 !install-scanner
+!device.py
+!model.test

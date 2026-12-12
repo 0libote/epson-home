@@ -1,0 +1,12 @@
+{
+  NAME "Printer model"
+  VERSION 1.1
+  OPERATION Get-Printer-Attributes
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR language attributes-natural-language en
+  ATTR uri printer-uri $uri
+  ATTR keyword requested-attributes printer-make-and-model
+  STATUS successful-ok
+  EXPECT printer-make-and-model
+}

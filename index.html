@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Epson Home · XP-2200</title>
+<title>Epson Home</title>
 <style>
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -60,7 +60,7 @@ footer{margin:18px 4px;flex-wrap:wrap}
 <div class="hero">
   <div>
     <div id="printer" aria-live="polite">Checking printer…</div>
-    <h1>Epson XP-2200</h1>
+    <h1 id="model">Epson Home</h1>
     <p>Choose <b>Epson Home</b> in your device’s print menu.</p>
   </div>
   <svg class="art" viewBox="0 0 220 158" aria-hidden="true">
@@ -142,6 +142,7 @@ async function refresh() {
     const response = await fetch('/api/status')
     if (!response.ok) throw Error()
     const data = await response.json()
+    byId("model").textContent = data.model ? "Epson " + data.model : "Epson Home"
     byId('printer').textContent = data.printer
     byId('printer').classList.toggle('warn', !['Idle', 'Printing', 'Online'].includes(data.printer))
     const count = data.jobs == null ? '' : ' · ' + data.jobs + (data.jobs === 1 ? ' active job' : ' active jobs')
