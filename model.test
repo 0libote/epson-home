@@ -6,7 +6,7 @@
   ATTR charset attributes-charset utf-8
   ATTR language attributes-natural-language en
   ATTR uri printer-uri $uri
-  ATTR keyword requested-attributes printer-make-and-model
+  ATTR keyword requested-attributes printer-make-and-model,printer-uuid
   STATUS successful-ok
   EXPECT printer-make-and-model
 }

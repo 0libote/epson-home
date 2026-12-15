@@ -1,5 +1,6 @@
 #!/bin/bash
 set -eu
+export PRINTER_NAME="${PRINTER_NAME:-Epson Home}"
 export ENABLE_SCAN=${ENABLE_SCAN:-false} SHOW_INK=${SHOW_INK:-false}
 if [[ ${1:-} == models ]]; then exec python3 /opt/device.py models; fi
 python3 /opt/device.py network >/tmp/lan
@@ -17,9 +18,10 @@ allow-interfaces=$LAN_INTERFACE
 [publish]
 publish-aaaa-on-ipv4=no
 AVAHI
-if [[ ${1:-} == discover ]]; then
+if [[ ${1:-} == discover || ${1:-} == diagnose ]]; then
     sed -i '/^\[publish\]/a disable-publishing=yes' /etc/avahi/avahi-daemon.conf
     avahi-daemon --daemonize --no-chroot
+    if [[ $1 == diagnose ]]; then exec diagnose --preflight; fi
     exec python3 /opt/device.py discover
 fi
 avahi-daemon --daemonize --no-chroot
@@ -42,20 +44,31 @@ SETTINGS
 cupsd -t
 cupsd -f &
 scheduler=$!
-for attempt in {1..30}; do
+for _ in {1..30}; do
     lpstat -r | grep -q 'is running' && break
     sleep 0.2
 done
 model=${device[2]}
-lpadmin -p Epson -E -D 'Epson Home' -L Home -m "$model" \
+display_name=$(python3 /opt/rename.py current)
+lpadmin -p Epson -D "$display_name" -L Home -m "$model" \
     -v "ipp://$EPSON_HOST:631/ipp/print?version=1.1" \
     -o printer-is-shared=true -o PageSize=A4 -o printer-error-policy=retry-job
 lpadmin -d Epson
+if [[ -n ${device[3]:-} ]]; then
+    cupsdisable -r "${device[3]}" Epson
+else
+    cupsenable Epson
+fi
+cupsaccept Epson
+python3 /opt/rename.py &
+renamer=$!
 mkdir -p /tmp/scan
 chown nobody:nogroup /tmp/scan
 setpriv --reuid=nobody --regid=nogroup --clear-groups --no-new-privs \
     env HOME=/tmp/scan python3 /opt/scan.py &
 scanner=$!
-trap 'kill "$scheduler" "$scanner" 2>/dev/null || true' EXIT
+python3 /opt/device.py watch &
+watcher=$!
+trap 'kill "$scheduler" "$scanner" "$watcher" "$renamer" 2>/dev/null || true' EXIT
 trap 'exit 0' TERM INT
-wait -n "$scheduler" "$scanner"
+wait -n "$scheduler" "$scanner" "$watcher" "$renamer"

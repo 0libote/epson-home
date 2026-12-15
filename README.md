@@ -76,6 +76,52 @@ Apply changes with `docker compose up -d --wait`. To upgrade, replace the Compos
 
 Finish pending jobs first. Restarting drops the temporary print spool. `docker compose down` removes the service and preserves the settings volume. To forget the printer and remove the cached scanner installer, use `docker compose down -v` and clear any explicit printer settings before restarting.
 
+## Running the current source build
+
+Custom printer names, dark mode, address recovery and diagnostics require the source build. The pinned v1.0.0 image predates these features. From a checkout of this revision, build and start the local image. Finish pending jobs first because recreating the container drops the spool.
+
+```sh
+docker build -t epson-home:local .
+export EPSON_IMAGE=epson-home:local
+docker compose up -d --wait --wait-timeout 240
+```
+
+Set `EPSON_IMAGE=epson-home:local` in `.env` to keep using that image on future Compose runs.
+
+### Printer name and dashboard theme
+
+Anyone on the allowed LAN can rename the printer without a password. On the dashboard, select **Rename** beside the current name, enter a new name and select **Save name**. The bridge updates CUPS without restarting or clearing jobs. The settings volume keeps the name across restarts.
+
+You can also choose a name during guided setup or change `PRINTER_NAME` in `.env` on the Docker host. A changed setting overrides the saved dashboard name on startup. For example, to share the printer as **Study Printer**, set the following value.
+
+```dotenv
+PRINTER_NAME="Study Printer"
+```
+
+Finish pending jobs, then run `docker compose up -d --wait` with the local image selected. The dashboard and network print menus use the new name. Some devices append `@ epson-home` or retain an old name until you remove and add the printer again. The queue address stays `/printers/Epson`. The default is **Epson Home**. Use up to 50 UTF-8 bytes to leave room for the hostname.
+
+The dashboard opens in dark mode. Use the sun or moon button beside **Refresh** to change themes. Each browser remembers its own choice.
+
+### Address recovery and diagnostics
+
+The bridge checks the printer once a minute. After an address change it looks for the saved IPP printer UUID among Epson devices advertised on the configured LAN. Exactly one match updates the CUPS queue, dashboard and scanner. The recovered address survives restarts without editing `.env`. Changing `EPSON_HOST` selects a new target.
+
+Power on the original printer at its known address after upgrading so the bridge can learn its UUID. If the printer lacks a stable UUID or Bonjour discovery is unavailable, reserve its IP in your router. When the bridge detects a conflicting identity, it pauses an enabled queue and blocks scans until the original printer returns. There can be a delay before detection. A queue you paused yourself stays paused during recovery.
+
+Run the following check on the Docker host while the service is running.
+
+```sh
+docker compose exec epson diagnose
+```
+
+It checks CUPS, dashboard health, Bonjour name resolution, printer identity, driver availability and enabled ink or scanner connections. It never prints or scans a page. A failed check returns exit code 1. Warnings alone return 0. The output includes local network addresses.
+
+If the service cannot start, run a separate check with the same image and settings. This skips the running service checks and leaves the saved selection alone.
+
+```sh
+docker compose run --rm --no-deps epson diagnose
+```
+
 ## Troubleshooting
 
 - **Missing printer** — check Wi-Fi client isolation and multicast, then run `docker compose exec epson avahi-browse -rt _universal._sub._ipp._tcp`.

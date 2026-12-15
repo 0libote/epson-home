@@ -24,6 +24,7 @@ jobs:
           docker build --provenance=false --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$IMAGE:sha-$GITHUB_SHA" .
           docker run --rm --entrypoint sh "$IMAGE:sha-$GITHUB_SHA" -ec '
             test ! -e /usr/bin/epsonscan2
+            test -x /usr/local/bin/diagnose
             /usr/lib/cups/driver/escpr list | grep -q XP-2200
             cupsd -t
           '

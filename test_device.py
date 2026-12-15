@@ -28,7 +28,7 @@ class DiscoveryTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.state = Path(self.tmp.name) / "printer.json"
 
-    @patch("device.identify", return_value="EPSON ET-2850 Series")
+    @patch("device.identify", return_value=("EPSON ET-2850 Series", None))
     @patch("device.discover", return_value=[{"host": "printer.local"}])
     def test_pin_and_offline_restart(self, discover, identify):
         with patch.dict(os.environ, self.env):

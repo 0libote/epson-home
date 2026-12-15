@@ -21,24 +21,29 @@ class SetupTests(unittest.TestCase):
             return "".join(call.args[0] for call in file().write.call_args_list)
 
     def test_single_default(self, _):
-        settings = self.run_picker([PRINTER], ["", "", "", "y"])
+        settings = self.run_picker([PRINTER], ["", "", "", "", "y"])
         self.assertIn("EPSON_HOST=printer.local\n", settings)
         self.assertIn("ENABLE_SCAN=false\nSHOW_INK=false\n", settings)
+        self.assertIn('PRINTER_NAME="Epson Home"\n', settings)
+
+    def test_custom_name(self, _):
+        settings = self.run_picker([PRINTER], ["", "é" * 26, "Mia's Office #2", "", "", "y"])
+        self.assertIn("PRINTER_NAME=\"Mia's Office #2\"\n", settings)
 
     def test_retry_without_rediscovery(self, _):
         other = dict(PRINTER, ip="192.168.1.26", host="other.local")
-        settings = self.run_picker([PRINTER, other], ["", "0", "3", "2", "y", "n", "yes"])
+        settings = self.run_picker([PRINTER, other], ["", "0", "3", "2", "Office", "y", "n", "yes"])
         self.assertIn("EPSON_HOST=other.local\n", settings)
         self.assertIn("ENABLE_SCAN=true\nSHOW_INK=false\n", settings)
 
     def test_manual_address(self, _):
-        settings = self.run_picker([], ["192.168.1.999", "192.168.1.27", "", "yes", "y"])
+        settings = self.run_picker([], ["192.168.1.999", "192.168.1.27", "", "", "yes", "y"])
         self.assertIn("EPSON_HOST=192.168.1.27\n", settings)
         self.assertIn("SHOW_INK=true\n", settings)
 
     def test_cancel(self, _):
         with self.assertRaisesRegex(SystemExit, "Cancelled"):
-            self.run_picker([PRINTER], ["", "", "", "n"])
+            self.run_picker([PRINTER], ["", "", "", "", "n"])
         self.file.assert_not_called()
 
     def test_unsupported_network(self, _):

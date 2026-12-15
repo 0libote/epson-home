@@ -2,8 +2,10 @@
 !start
 !index.html
 !scan.py
+!rename.py
 !status.py
 !printer.test
 !install-scanner
 !device.py
+!diagnose.py
 !model.test

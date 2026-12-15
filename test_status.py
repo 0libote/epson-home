@@ -17,6 +17,12 @@ class StatusTests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 status.validate({**self.env, key: value})
 
+    def test_printer_name(self):
+        status.validate_name("é" * 25)
+        for name in ("", " ", " Office", "Office\nPrinter", "é" * 26):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                status.validate({**self.env, "PRINTER_NAME": name})
+
     def test_ink(self):
         def tank(color, amount):
             return (f"<li class='tank'><div style='background:linear-gradient(to top, "
@@ -32,7 +38,8 @@ class StatusTests(unittest.TestCase):
     @patch("status.command", return_value="Epson accepting requests\nenabled since\nEpson-4 private")
     def test_optional_features_and_private_job_details(self, command, printer, ink):
         with patch.dict(os.environ, self.env):
-            self.assertEqual(status.snapshot(), {"model": "", "printer": "Idle", "queue": "Accepting jobs",
+            self.assertEqual(status.snapshot(), {"model": "", "printer": "Idle",
+                                                 "queue": "Accepting jobs",
                                                  "jobs": 1, "scan": False})
             ink.assert_not_called()
             os.environ["SHOW_INK"] = "true"

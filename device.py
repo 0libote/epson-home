@@ -3,16 +3,15 @@ import os
 import re
 import subprocess
 import sys
+import time
 from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 from pathlib import Path
 
-from status import command, validate
-
-STATE = Path("/var/lib/epson-home/printer.json")
+from status import STATE, command, printer_ip, saved_printer, validate
 
 
 def network_settings():
-    env = os.environ.copy()
+    env = {"ENABLE_SCAN": "false", "SHOW_INK": "false", **os.environ}
     if not all(env.get(k) for k in ("LAN_IP", "LAN_CIDR", "LAN_INTERFACE")):
         route = json.loads(command("ip", "-j", "-4", "route", "get", "224.0.0.251"))[0]
         interface = env.get("LAN_INTERFACE") or route["dev"]
@@ -23,8 +22,7 @@ def network_settings():
         env.update(LAN_INTERFACE=interface, LAN_IP=str(lan.ip),
                    LAN_CIDR=env.get("LAN_CIDR") or str(lan.network))
     validate(env)
-    for key in ("LAN_IP", "LAN_CIDR", "LAN_INTERFACE"):
-        print(env[key])
+    return env
 
 
 def model_key(model):
@@ -72,39 +70,127 @@ def discover():
 
 
 def identify(host):
-    output = command("ipptool", "-tv", "-T", "3", f"ipp://{host}:631/ipp/print",
+    ip = printer_ip(host)
+    output = command("ipptool", "-tv", "-T", "3", f"ipp://{ip}:631/ipp/print",
                      str(Path(__file__).with_name("model.test")))
     match = re.search(r"printer-make-and-model \([^)]+\) = (EPSON [^\r\n]+)", output, re.I)
     if not match:
         raise ValueError("No Epson model reported by IPP. Check EPSON_HOST.")
-    return match[1]
+    uuid = re.search(r"printer-uuid \(uri\) = urn:uuid:([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\s*$",
+                     output, re.I | re.M)
+    identity = uuid[1].lower() if uuid and uuid[1].strip("0-") else None
+    return match[1], identity
+
+
+def save_printer(saved, state):
+    state.parent.mkdir(parents=True, exist_ok=True)
+    temp = state.with_suffix(".tmp")
+    temp.write_text(json.dumps(saved))
+    temp.replace(state)
+
+
+def target(host, state=STATE):
+    saved = saved_printer(state)
+    if host and host != saved.get("configured", saved.get("host")):
+        saved = {}
+    host = saved.get("host") or host
+    if not host:
+        devices = discover()
+        if len(devices) != 1:
+            raise ValueError(f"Found {len(devices)} Epson printers. Set EPSON_HOST or run ./setup.")
+        host = devices[0]["host"]
+    validate({**os.environ, "EPSON_HOST": host})
+    return host, saved
 
 
 def select(host, override, drivers, state=STATE):
-    saved = json.loads(state.read_text()) if state.exists() else {}
-    if not host:
-        host = saved.get("host")
-        if not host:
-            devices = discover()
-            if len(devices) != 1:
-                raise ValueError(f"Found {len(devices)} Epson printers. Set EPSON_HOST or run ./setup.")
-            host = devices[0]["host"]
-    validate({**os.environ, "EPSON_HOST": host})
-    model = override or (saved.get("model") if host == saved.get("host") else None) or identify(host)
+    host, saved = target(host, state)
+    model = override or saved.get("model")
+    if not model:
+        model, saved["uuid"] = identify(host)
     profile = drivers.get(model_key(model))
     if not profile:
         raise ValueError(f"No matching ESC/P-R profile for {model!r}. Run the image with 'models'.")
     name, driver = profile
-    state.parent.mkdir(parents=True, exist_ok=True)
-    temp = state.with_suffix(".tmp")
-    temp.write_text(json.dumps({"host": host, "model": name}))
-    temp.replace(state)
+    saved.update(host=host, model=name)
+    save_printer(saved, state)
     return host, name, driver
+
+
+PROBE_ERRORS = (OSError, ValueError, subprocess.SubprocessError)
+PAUSE_REASON = "Epson Home printer identity changed"
+
+
+def find_printer(identity):
+    matches = []
+    for candidate in discover():
+        try:
+            _, uuid = identify(candidate["ip"])
+        except PROBE_ERRORS:
+            continue
+        if uuid == identity:
+            matches.append(candidate["ip"])
+    return matches[0] if len(matches) == 1 else None
+
+
+def block_printer(saved, state):
+    if not saved.get("blocked"):
+        saved["blocked"] = True
+        save_printer(saved, state)
+        print("Printer identity changed. Waiting for the saved device.", flush=True)
+    if "enabled since" in command("lpstat", "-p", "Epson"):
+        command("cupsdisable", "-r", PAUSE_REASON, "Epson")
+
+
+def recover(state=STATE):
+    saved = saved_printer(state)
+    host = saved["host"]
+    identity = saved.get("uuid")
+    reachable = True
+    try:
+        model, current = identify(host)
+    except PROBE_ERRORS as error:
+        model, current = None, None
+        reachable = isinstance(error, ValueError)
+
+    if not identity:
+        if current and model_key(model) == model_key(saved["model"]):
+            save_printer({**saved, "uuid": current}, state)
+        return
+    if current != identity:
+        if reachable or saved.get("blocked"):
+            block_printer(saved, state)
+        address = find_printer(identity)
+        if not address:
+            return
+        command("lpadmin", "-p", "Epson", "-v", f"ipp://{address}:631/ipp/print?version=1.1")
+        saved.setdefault("configured", host)
+        saved["host"] = address
+        save_printer(saved, state)
+        print(f"Recovered Epson printer at {address}", flush=True)
+    if saved.pop("blocked", False):
+        if PAUSE_REASON in command("lpstat", "-p", "Epson", "-l"):
+            command("cupsenable", "Epson")
+        save_printer(saved, state)
+
+
+def watch():
+    while True:
+        try:
+            recover()
+        except PROBE_ERRORS as error:
+            print(f"Printer recovery failed. Retrying in one minute. {error}", file=sys.stderr)
+        time.sleep(60)
 
 
 def main(action):
     if action == "network":
-        return network_settings()
+        env = network_settings()
+        for key in ("LAN_IP", "LAN_CIDR", "LAN_INTERFACE"):
+            print(env[key])
+        return
+    if action == "watch":
+        return watch()
     drivers = profiles(command("/usr/lib/cups/driver/escpr", "list"))
     if action == "models":
         for name, _ in sorted(drivers.values()):
@@ -116,6 +202,8 @@ def main(action):
         print(json.dumps(devices))
     elif action == "select":
         print(*select(os.getenv("EPSON_HOST"), os.getenv("EPSON_MODEL"), drivers), sep="\n")
+        if saved_printer().get("blocked"):
+            print(PAUSE_REASON)
     else:
         raise ValueError("Expected network, models, discover or select")
 

@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import socket
@@ -10,7 +11,14 @@ from pathlib import Path
 from threading import Lock
 
 
+def validate_name(name):
+    # Leave room for the CUPS suffix " @ epson-home" in the 63-byte Bonjour label.
+    if not name.isprintable() or not name.strip() or name != name.strip() or len(name.encode()) > 50:
+        raise ValueError("PRINTER_NAME must be printable, without surrounding spaces, and at most 50 UTF-8 bytes.")
+
+
 def validate(env):
+    validate_name(env.get("PRINTER_NAME", "Epson Home"))
     network = IPv4Network(env["LAN_CIDR"])
     private = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
     if not any(network.subnet_of(IPv4Network(block)) for block in private):
@@ -29,9 +37,21 @@ def validate(env):
     return network
 
 
-def printer_ip():
-    ip = socket.gethostbyname(os.environ["EPSON_HOST"])
-    if IPv4Address(ip) not in IPv4Network(os.environ["LAN_CIDR"]):
+STATE = Path("/var/lib/epson-home/printer.json")
+
+
+def saved_printer(state=STATE):
+    return json.loads(state.read_text()) if state.exists() else {}
+
+
+def printer_ip(host=None):
+    if not host:
+        saved = saved_printer()
+        if saved.get("blocked"):
+            raise OSError("Printer identity changed")
+        host = saved.get("host") or os.environ["EPSON_HOST"]
+    ip = socket.gethostbyname(host)
+    if ip == os.environ["LAN_IP"] or IPv4Address(ip) not in IPv4Network(os.environ["LAN_CIDR"]):
         raise OSError("Printer resolved outside LAN")
     return ip
 
@@ -77,7 +97,8 @@ def printer_status(ip):
 
 
 def snapshot():
-    result = {"model": os.environ.get("EPSON_MODEL"), "printer": "Unreachable", "queue": "Unavailable", "jobs": None,
+    result = {"model": os.environ.get("EPSON_MODEL"),
+              "printer": "Unreachable", "queue": "Unavailable", "jobs": None,
               "scan": os.environ["ENABLE_SCAN"] == "true"}
     try:
         queue = command("lpstat", "-p", "Epson", "-a", "Epson", "-o", "Epson")

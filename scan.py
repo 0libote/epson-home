@@ -8,7 +8,8 @@ from pathlib import Path
 from threading import Lock
 from urllib.parse import parse_qs
 
-from status import printer_ip, status, validate
+from rename import current_name, request_rename
+from status import printer_ip, status, validate, validate_name
 
 network = validate(os.environ)
 
@@ -60,7 +61,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/":
             return self.reply(page, "text/html; charset=utf-8")
         if self.path == "/api/status":
-            return self.reply(json.dumps(status()).encode(), "application/json")
+            return self.reply(json.dumps({**status(), "name": current_name()}).encode(), "application/json")
         if self.path == "/health":
             try:
                 subprocess.run(["lpstat", "-p", "Epson"], stdout=subprocess.DEVNULL,
@@ -71,14 +72,31 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
-        if (os.environ["ENABLE_SCAN"] != "true" or not self.allowed() or self.path != "/scan"
-                or self.headers.get("Origin") != "http://" + self.headers["Host"]
-                or self.headers.get("X-Scan") != "1"):
+        if not self.allowed() or self.headers.get("Origin") != "http://" + self.headers["Host"]:
+            return self.send_error(403)
+        if self.path == "/api/name":
+            if self.headers.get("X-Rename") != "1":
+                return self.send_error(403)
+        elif self.path != "/scan" or os.environ["ENABLE_SCAN"] != "true" or self.headers.get("X-Scan") != "1":
             return self.send_error(403)
         length = self.headers.get("Content-Length", "")
         if not length.isdecimal() or len(length) > 3:
             return self.send_error(400)
-        options = parse_qs(self.rfile.read(int(length)).decode(errors="replace"))
+        body = self.rfile.read(int(length))
+        if self.path == "/api/name":
+            try:
+                options = parse_qs(body.decode(), errors="strict")
+                name = options["name"][0].strip()
+                validate_name(name)
+                result = request_rename(name)
+            except (ValueError, KeyError):
+                return self.send_error(400)
+            except OSError:
+                return self.send_error(503)
+            if result != 200:
+                return self.send_error(result)
+            return self.reply(json.dumps({"name": name}).encode(), "application/json")
+        options = parse_qs(body.decode(errors="replace"))
         mode, dpi, fmt = (options.get(k, [""])[0] for k in ("mode", "dpi", "format"))
         if mode not in ("Color", "Grayscale") or dpi not in ("100", "200", "300") or fmt not in ("pdf", "jpg"):
             return self.send_error(400)
@@ -93,4 +111,5 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(data, "application/pdf" if fmt == "pdf" else "image/jpeg", "scan." + fmt)
 
 
-ThreadingHTTPServer((address, 8096), Handler).serve_forever()
+if __name__ == "__main__":
+    ThreadingHTTPServer((address, 8096), Handler).serve_forever()

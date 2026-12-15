@@ -6,7 +6,7 @@ import sys
 from ipaddress import IPv4Address, IPv4Interface
 from pathlib import Path
 
-from status import validate
+from status import validate, validate_name
 
 
 def run(*args):
@@ -60,6 +60,14 @@ def configure():
     validate(settings)
     print(f"Share printing with {network.network} via {interface} on {network.ip}.")
     print("Anyone on this LAN can use enabled features without a password.")
+    while True:
+        name = input("Name shown in print menus [Epson Home]: ").strip() or "Epson Home"
+        try:
+            validate_name(name)
+            break
+        except ValueError as error:
+            print(error)
+    settings["PRINTER_NAME"] = json.dumps(name, ensure_ascii=False).replace("$", "$$")
     scan = confirm("Allow scanning the glass over HTTP and download Epson Scan 2 with its proprietary plugin?")
     ink = confirm("Read estimated ink levels from Epson Web Config and share them on the LAN?")
     settings.update(ENABLE_SCAN=str(scan).lower(), SHOW_INK=str(ink).lower())

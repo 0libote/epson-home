@@ -10,6 +10,7 @@ services:
       LAN_CIDR: ${LAN_CIDR:-}
       LAN_INTERFACE: ${LAN_INTERFACE:-}
       EPSON_HOST: ${EPSON_HOST:-}
+      PRINTER_NAME: ${PRINTER_NAME:-Epson Home}
       EPSON_MODEL: ${EPSON_MODEL:-}
       ENABLE_SCAN: ${ENABLE_SCAN:-false}
       SHOW_INK: ${SHOW_INK:-false}
