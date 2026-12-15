@@ -1,6 +1,6 @@
 services:
   epson:
-    image: ${EPSON_IMAGE:-ghcr.io/0libote/epson-home:v1.0.0}
+    image: ${EPSON_IMAGE:-ghcr.io/0libote/epson-home:v1.1.0}
     network_mode: host
     hostname: epson-home
     restart: unless-stopped

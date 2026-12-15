@@ -8,12 +8,12 @@ Share a compatible **Epson network printer** over Wi-Fi with AirPrint and IPP. T
 
 Use an **x86-64 Linux** host on the same private IPv4 LAN as the printer, with Docker Engine and Compose v2. Leave TCP 631 and 8096 free and allow multicast DNS on UDP 5353. Existing CUPS or Avahi services can interfere with discovery.
 
-**Trusted networks only.** Anyone on the allowed subnet can print and use enabled features without a password. Scans travel over HTTP. Keep the ports off the public internet and remove sensitive pages from the glass.
+**Trusted networks only.** Anyone on the allowed subnet can print, rename the shared printer and use enabled features without a password. Scans travel over HTTP. Keep the ports off the public internet and remove sensitive pages from the glass.
 
 Turn the printer on. With one compatible Epson, run these commands from a new directory.
 
 ```sh
-curl -fsSLO https://github.com/0libote/epson-home/releases/download/v1.0.0/compose.yaml
+curl -fsSLO https://github.com/0libote/epson-home/releases/download/v1.1.0/compose.yaml
 docker compose up -d --wait --wait-timeout 240
 ```
 
@@ -24,26 +24,26 @@ Open **[Epson Home](http://epson-home.local:8096/)** or use the Linux host’s I
 For an interactive printer picker, install Git, Python 3.9+ and iproute2 alongside Docker Compose. Use this instead of the two commands above.
 
 ```sh
-git clone --branch v1.0.0 https://github.com/0libote/epson-home.git
+git clone --branch v1.1.0 https://github.com/0libote/epson-home.git
 cd epson-home
 ./setup
 ```
 
-Choose a discovered printer or enter its IPv4 address, then select the optional features. One bridge serves one printer. If several appear, unattended setup stops until you choose one. To list devices without starting the service, run `docker compose run --rm --no-deps epson discover`.
+Choose a discovered printer or enter its IPv4 address, choose a shared name, then select the optional features. One bridge serves one printer. If several appear, unattended setup stops until you choose one. To list devices without starting the service, run `docker compose run --rm --no-deps epson discover`.
 
 ### Compatibility
 
 Discovery looks for Epson Bonjour IPP services at `/ipp/print` on port 631. The bridge queries the printer over IPP 1.1 and matches its reported model against the included ESC/P-R profiles. It remembers the selected host and profile across restarts. The printer must accept ESC/P-R jobs. USB-only, IPPS-only and ESC/P-R2-only devices are outside this release.
 
 ```sh
-docker run --rm ghcr.io/0libote/epson-home:v1.0.0 models
+docker run --rm ghcr.io/0libote/epson-home:v1.1.0 models
 ```
 
 The list shows available drivers, not verified hardware. The **XP-2200 Series** has been tested on a physical device. An ET-2850 queue was tested without hardware. Ink reporting depends on the printer’s Web Config layout and supports BK, C, M and Y. Scanning needs an Epson Scan 2 compatible network flatbed.
 
 ## Print and scan
 
-- **Print** from a device on the same Wi-Fi. Choose **Epson Home @ epson-home**, leaving the original Epson entry alone. For manual setup use `ipp://HOST_IP:631/printers/Epson`. The default is single-sided A4 colour.
+- **Print** from a device on the same Wi-Fi. Choose your shared printer (by default **Epson Home @ epson-home**), leaving the original Epson entry alone. For manual setup use `ipp://HOST_IP:631/printers/Epson`. The default is single-sided A4 colour.
 - **Dashboard** at `http://HOST_IP:8096/`. The dashboard refreshes every minute while visible. **View jobs** opens CUPS. The queue can accept jobs while the printer is offline.
 - **Scan** one A4 page face down to PDF or JPEG in colour or greyscale at 100, 200 or 300 dpi. The bridge keeps no scan archive.
 - **Ink** shows estimates from Epson Web Config. An unavailable reading means the page could not be read or parsed. This can vary by firmware. The bridge reads the local printer’s self-signed HTTPS endpoint without certificate verification or login.
@@ -69,24 +69,14 @@ On a multi-interface host, set the LAN values explicitly. The default follows th
 | LAN_INTERFACE | Physical or virtual LAN interface for Bonjour discovery |
 | EPSON_HOST | Printer IPv4 address or single-label .local hostname |
 | EPSON_MODEL | Optional exact profile name from the models command for devices that cannot report a model |
+| PRINTER_NAME | Shared display name, defaulting to Epson Home |
+| EPSON_IMAGE | Optional image override. Remove it to use the version pinned in Compose. |
 | ENABLE_SCAN | Set to true to download Epson Scan 2 with its proprietary network plugin and enable scanning |
 | SHOW_INK | Set to true to fetch and expose ink estimates on the dashboard and JSON endpoint |
 
 Apply changes with `docker compose up -d --wait`. To upgrade, replace the Compose file with the one from the new release, run `docker compose pull`, then apply changes. To return to a previous version, restore its Compose file and repeat. Preserve your `.env`.
 
 Finish pending jobs first. Restarting drops the temporary print spool. `docker compose down` removes the service and preserves the settings volume. To forget the printer and remove the cached scanner installer, use `docker compose down -v` and clear any explicit printer settings before restarting.
-
-## Running the current source build
-
-Custom printer names, dark mode, address recovery and diagnostics require the source build. The pinned v1.0.0 image predates these features. From a checkout of this revision, build and start the local image. Finish pending jobs first because recreating the container drops the spool.
-
-```sh
-docker build -t epson-home:local .
-export EPSON_IMAGE=epson-home:local
-docker compose up -d --wait --wait-timeout 240
-```
-
-Set `EPSON_IMAGE=epson-home:local` in `.env` to keep using that image on future Compose runs.
 
 ### Printer name and dashboard theme
 
@@ -98,7 +88,7 @@ You can also choose a name during guided setup or change `PRINTER_NAME` in `.env
 PRINTER_NAME="Study Printer"
 ```
 
-Finish pending jobs, then run `docker compose up -d --wait` with the local image selected. The dashboard and network print menus use the new name. Some devices append `@ epson-home` or retain an old name until you remove and add the printer again. The queue address stays `/printers/Epson`. The default is **Epson Home**. Use up to 50 UTF-8 bytes to leave room for the hostname.
+After editing `.env`, finish pending jobs and run `docker compose up -d --wait`. The dashboard and network print menus use the new name. Some devices append `@ epson-home` or retain an old name until you remove and add the printer again. The queue address stays `/printers/Epson`. The default is **Epson Home**. Use up to 50 UTF-8 bytes to leave room for the hostname.
 
 The dashboard opens in dark mode. Use the sun or moon button beside **Refresh** to change themes. Each browser remembers its own choice.
 
@@ -121,6 +111,17 @@ If the service cannot start, run a separate check with the same image and settin
 ```sh
 docker compose run --rm --no-deps epson diagnose
 ```
+
+## Optional local build
+
+From a source checkout, finish pending jobs before switching images.
+
+```sh
+docker build -t epson-home:local .
+EPSON_IMAGE=epson-home:local docker compose up -d --wait --wait-timeout 240
+```
+
+Set `EPSON_IMAGE=epson-home:local` in `.env` to keep using that image on future Compose runs.
 
 ## Troubleshooting
 
