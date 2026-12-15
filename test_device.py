@@ -47,3 +47,15 @@ class DiscoveryTests(unittest.TestCase):
                 select("printer.local", "XP-220", profiles(LIST), self.state)
             self.assertEqual(select("printer.local", "Epson XP2200", profiles(LIST), self.state)[2],
                              "escpr:xp")
+
+    def test_bonjour_uuid(self):
+        uuid = "cfe92100-67c4-11d4-a45f-d4808baabbcc"
+        record = RECORD + f' "uuid={uuid.upper()}"'
+
+        def parsed(output):
+            return parse_devices(output, "eth0", IPv4Network("192.168.50.0/24"), "192.168.50.10")[0].get("uuid")
+
+        self.assertEqual(parsed(record + "\n" + record), uuid)
+        self.assertIsNone(parsed(record + "\n" + record.replace("AABBCC", "CCBBAA")))
+        self.assertIsNone(parsed(RECORD + ' "UUID=invalid"'))
+        self.assertIsNone(parsed(RECORD + ' "UUID=00000000-0000-0000-0000-000000000000"'))

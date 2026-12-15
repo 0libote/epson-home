@@ -81,11 +81,52 @@ class RecoveryTests(unittest.TestCase):
             self.assertEqual(call("cupsdisable", "-r", device.PAUSE_REASON, "Epson") in command.mock_calls, enabled)
             self.assertEqual(call("cupsenable", "Epson") in command.mock_calls, enabled)
 
-    @patch("device.discover")
+    @patch("device.discover", return_value=[])
     @patch("device.identify", side_effect=[(MODEL, None), ("ET-2850", UUID), (MODEL, UUID)])
     def test_legacy_selection_only_learns_matching_identity(self, identify, discover):
         device.save_printer(dict(host=OLD, model=MODEL), self.state)
         for expected in [None, None, UUID]:
             device.recover(self.state)
             self.assertEqual(status.saved_printer(self.state).get("uuid"), expected)
+        discover.assert_called_once()
+
+    @patch("device.command")
+    @patch("device.discover")
+    @patch("device.identify")
+    def test_learn_bonjour_then_recover(self, identify, discover, command):
+        device.save_printer(dict(host=OLD, model=MODEL), self.state)
+        record = {"model": MODEL, "uuid": UUID}
+        discover.side_effect = [[dict(record, ip=OLD)], [], [dict(record, ip=NEW)]]
+        identify.side_effect = [(MODEL, None), (MODEL, None), TimeoutError, ("EPSON " + MODEL, None)]
+        device.recover(self.state)
+        expected = dict(self.saved, uuid_source="bonjour")
+        self.assertEqual(status.saved_printer(self.state), expected)
+        device.recover(self.state)
+        command.assert_not_called()
+        self.assertEqual(status.saved_printer(self.state), expected)
+        device.recover(self.state)
+        command.assert_called_once_with("lpadmin", "-p", "Epson", "-v",
+                                        f"ipp://{NEW}:631/ipp/print?version=1.1")
+        self.assertEqual(status.saved_printer(self.state), dict(expected, configured=OLD, host=NEW))
+        self.assertEqual(discover.call_count, 3)
+
+    @patch("device.command")
+    @patch("device.discover")
+    @patch("device.identify")
+    def test_unverified_or_conflicting_bonjour_target(self, identify, discover, command):
+        record = {"ip": NEW, "model": MODEL, "uuid": UUID}
+        for records, probe in [([record], (MODEL, "other")), ([record], TimeoutError),
+                               ([record], ("ET-2850", None)), ([dict(record, model="ET-2850")], (MODEL, None)),
+                               ([record, dict(record, ip="192.168.50.27")], (MODEL, None))]:
+            with self.subTest(records=records, probe=probe):
+                discover.return_value = records
+                identify.side_effect = [TimeoutError] + [probe] * len(records)
+                device.recover(self.state)
+                self.assertEqual(status.saved_printer(self.state), self.saved)
+                command.assert_not_called()
+
+    @patch("device.discover")
+    @patch("device.identify", return_value=(MODEL, UUID))
+    def test_ipp_match_skips_bonjour(self, identify, discover):
+        device.recover(self.state)
         discover.assert_not_called()

@@ -44,3 +44,10 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(diagnose(preflight=True), 1)
         self.assertIn("UUID differs", self.output.getvalue())
         ink.assert_not_called()
+
+    @patch("diagnose.command", return_value=LIST)
+    @patch("diagnose.identify", return_value=("EPSON XP-2200 Series", None))
+    @patch("diagnose.discover", return_value=[{"ip": "192.168.50.25", "model": "XP-2200", "uuid": "saved"}])
+    def test_bonjour_identity(self, discover, identify, command):
+        self.assertEqual(diagnose(preflight=True), 0)
+        self.assertIn("Bonjour printer UUID matches", self.output.getvalue())

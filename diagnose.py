@@ -4,7 +4,7 @@ import socket
 import sys
 from http.client import HTTPConnection, HTTPException
 
-from device import PROBE_ERRORS, identify, model_key, network_settings, profiles, target
+from device import PROBE_ERRORS, bonjour_uuid, discover, identify, model_key, network_settings, profiles, target
 from status import command, printer_ip, read_ink
 
 
@@ -51,11 +51,15 @@ def diagnose(preflight=False):
     if not identity:
         return 1
     model, uuid = identity
+    source = "IPP"
+    if not uuid:
+        source = "Bonjour"
+        uuid = bonjour_uuid(discover(), ip, model)
     if saved.get("uuid") and uuid != saved["uuid"]:
         print("FAIL  Printer UUID differs or is missing. Check the selected printer before printing.")
         return 1
     if saved.get("uuid"):
-        print("OK    Printer UUID matches the saved device")
+        print(f"OK    {source} printer UUID matches the saved device")
     elif uuid:
         print("WARN  Printer UUID available but not yet saved. Check the selected model.")
     else:

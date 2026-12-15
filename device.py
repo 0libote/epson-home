@@ -39,6 +39,11 @@ def profiles(listing):
     return drivers
 
 
+def normalize_uuid(value):
+    if re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", value, re.I) and value.strip("0-"):
+        return value.lower()
+
+
 def parse_devices(output, interface, network, local):
     found = {}
     for line in output.splitlines():
@@ -55,7 +60,11 @@ def parse_devices(output, interface, network, local):
         if not title.upper().startswith("EPSON ") and tags.get("usb_MFG", "").upper() != "EPSON":
             continue
         host = hostname if re.fullmatch(r"[a-zA-Z0-9-]{1,63}\.local", hostname, re.I) else ip
-        found[ip] = {"host": host, "ip": ip, "model": tags.get("usb_MDL") or title}
+        device = found.setdefault(ip, {"host": host, "ip": ip, "model": tags.get("usb_MDL") or title})
+        for value in re.findall(r'"UUID=([^"]*)"', txt, re.I):
+            uuid = normalize_uuid(value)
+            if uuid:
+                device["uuid"] = uuid if device.get("uuid", uuid) == uuid else None
     return list(found.values())
 
 
@@ -76,10 +85,16 @@ def identify(host):
     match = re.search(r"printer-make-and-model \([^)]+\) = (EPSON [^\r\n]+)", output, re.I)
     if not match:
         raise ValueError("No Epson model reported by IPP. Check EPSON_HOST.")
-    uuid = re.search(r"printer-uuid \(uri\) = urn:uuid:([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\s*$",
-                     output, re.I | re.M)
-    identity = uuid[1].lower() if uuid and uuid[1].strip("0-") else None
-    return match[1], identity
+    uuid = re.search(r"printer-uuid \(uri\) = urn:uuid:(\S+)", output, re.I)
+    return match[1], normalize_uuid(uuid[1]) if uuid else None
+
+
+def bonjour_uuid(devices, ip, model):
+    for device in devices:
+        uuid = device.get("uuid")
+        if device["ip"] == ip and uuid and model_key(device["model"]) == model_key(model):
+            if sum(other.get("uuid") == uuid for other in devices) == 1:
+                return uuid
 
 
 def save_printer(saved, state):
@@ -121,13 +136,15 @@ PROBE_ERRORS = (OSError, ValueError, subprocess.SubprocessError)
 PAUSE_REASON = "Epson Home printer identity changed"
 
 
-def find_printer(identity):
+def find_printer(identity, expected_model, devices):
     matches = []
-    for candidate in discover():
+    for candidate in devices:
         try:
-            _, uuid = identify(candidate["ip"])
+            model, uuid = identify(candidate["ip"])
         except PROBE_ERRORS:
             continue
+        if not uuid and model_key(model) == model_key(expected_model):
+            uuid = bonjour_uuid(devices, candidate["ip"], model)
         if uuid == identity:
             matches.append(candidate["ip"])
     return matches[0] if len(matches) == 1 else None
@@ -146,21 +163,34 @@ def recover(state=STATE):
     saved = saved_printer(state)
     host = saved["host"]
     identity = saved.get("uuid")
-    reachable = True
+    devices = None
+    conflict = True
     try:
-        model, current = identify(host)
+        ip = printer_ip(host)
+        model, current = identify(ip)
     except PROBE_ERRORS as error:
         model, current = None, None
-        reachable = isinstance(error, ValueError)
+        conflict = isinstance(error, ValueError)
+
+    if model and not current and model_key(model) == model_key(saved["model"]):
+        devices = discover()
+        current = bonjour_uuid(devices, ip, model)
+        if not current and saved.get("uuid_source") == "bonjour":
+            # A missed multicast reply alone does not establish an identity conflict.
+            conflict = False
+        if current and not identity:
+            saved["uuid_source"] = "bonjour"
 
     if not identity:
         if current and model_key(model) == model_key(saved["model"]):
             save_printer({**saved, "uuid": current}, state)
         return
     if current != identity:
-        if reachable or saved.get("blocked"):
+        if conflict or saved.get("blocked"):
             block_printer(saved, state)
-        address = find_printer(identity)
+        if devices is None:
+            devices = discover()
+        address = find_printer(identity, saved["model"], devices)
         if not address:
             return
         command("lpadmin", "-p", "Epson", "-v", f"ipp://{address}:631/ipp/print?version=1.1")
