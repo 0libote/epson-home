@@ -6,6 +6,8 @@ import sys
 from ipaddress import IPv4Address, IPv4Interface
 from pathlib import Path
 
+from status import validate
+
 
 def run(*args):
     return json.loads(subprocess.check_output(["ip", "-j", "-4", *args]))[0]
@@ -15,40 +17,57 @@ def confirm(message):
     return input(message + " [y/N] ").strip().lower() in ("y", "yes")
 
 
+def choose_printer(devices):
+    choices = {str(i): device for i, device in enumerate(devices, 1)}
+    for index, device in choices.items():
+        label = device["profile"] or device["model"]
+        print(f"{index}. {label!r} at {device['ip']}")
+    default = " [1]" if len(devices) == 1 else ""
+    prompt = (f"Choose a number or enter an IPv4 address{default}: " if devices else
+              "No printers found. Enter the Epson IPv4 address: ")
+    while True:
+        choice = input(prompt).strip()
+        if not choice and len(devices) == 1:
+            choice = "1"
+        if choice in choices:
+            selected = choices[choice]
+            return IPv4Address(selected["ip"]), selected["host"]
+        if devices and choice.isdecimal():
+            print(f"Choose a printer from 1 to {len(devices)} or enter its IPv4 address.")
+            continue
+        try:
+            printer = IPv4Address(choice)
+        except ValueError:
+            print("Enter an IPv4 address such as 192.168.1.25.")
+            continue
+        return printer, str(printer)
+
+
 def configure():
     print("Looking for Epson printers on the LAN…", flush=True)
     devices = json.loads(subprocess.check_output(
         ["docker", "compose", "run", "--rm", "--no-deps", "-T", "epson", "discover"], stdin=subprocess.DEVNULL))
-    for index, device in enumerate(devices, 1):
-        label = device["profile"] or device["model"]
-        print(f"{index}. {label!r} at {device['ip']}")
-    if devices:
-        default = " [1]" if len(devices) == 1 else ""
-        choice = input(f"Choose a number or enter an IPv4 address{default}: ").strip()
-        if not choice and default:
-            choice = "1"
-    else:
-        choice = input("No printers found. Enter the Epson IPv4 address: ").strip()
-    selected = devices[int(choice) - 1] if choice.isdecimal() and 1 <= int(choice) <= len(devices) else None
-    printer = IPv4Address(selected["ip"] if selected else choice)
-    host = selected["host"] if selected else printer
+    printer, host = choose_printer(devices)
     route = run("route", "get", str(printer))
     interface = route["dev"]
     addresses = run("addr", "show", "dev", interface)["addr_info"]
     network = next(IPv4Interface(f"{a['local']}/{a['prefixlen']}") for a in addresses
                    if a["local"] == route["prefsrc"])
-    if (not network.ip.is_private or network.ip.is_loopback or network.ip.is_link_local
-            or printer not in network.network or printer == network.ip or "gateway" in route):
+    if printer not in network.network or printer == network.ip or "gateway" in route:
         sys.exit("Use a printer and a Linux host on the same private IPv4 LAN.")
+    settings = dict(LAN_IP=str(network.ip), LAN_CIDR=str(network.network), LAN_INTERFACE=interface,
+                    EPSON_HOST=host, ENABLE_SCAN="false", SHOW_INK="false")
+    validate(settings)
     print(f"Share printing with {network.network} via {interface} on {network.ip}.")
     print("Anyone on this LAN can use enabled features without a password.")
     scan = confirm("Allow scanning the glass over HTTP and download Epson Scan 2 with its proprietary plugin?")
     ink = confirm("Read estimated ink levels from Epson Web Config and share them on the LAN?")
+    settings.update(ENABLE_SCAN=str(scan).lower(), SHOW_INK=str(ink).lower())
     if not confirm("Save these settings to .env and start Epson Home?"):
         sys.exit("Cancelled without changing settings.")
     with open(".env", "x") as config:
-        config.write(f"LAN_IP={network.ip}\nLAN_CIDR={network.network}\nLAN_INTERFACE={interface}\n"
-                     f"EPSON_HOST={host}\nENABLE_SCAN={str(scan).lower()}\nSHOW_INK={str(ink).lower()}\n")
+        for key, value in settings.items():
+            config.write(f"{key}={value}\n")
 
 
 if __name__ == "__main__":
