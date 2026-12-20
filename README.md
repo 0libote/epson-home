@@ -96,6 +96,8 @@ The dashboard opens in dark mode. Use the sun or moon button beside **Refresh** 
 
 ### Address recovery and diagnostics
 
+The bridge restarts the dashboard (including scanning), rename service and printer watcher independently if they exit. Repeated failures back off from one to 30 seconds. When a printer UUID is saved, a watcher failure pauses printing and scanning until the watcher verifies the printer again. Jobs stay in memory and are still lost if the container restarts.
+
 The bridge checks the printer once a minute. It uses the IPP printer UUID when available. For printers such as the XP-2200 that omit it, the bridge uses a unique Bonjour UUID at the same IPv4 address and verifies the advertised model against IPP. After an address change it looks for the saved UUID among Epson devices advertised on the configured LAN. Exactly one match updates the CUPS queue, dashboard and scanner. The recovered address survives restarts without editing `.env`. Changing `EPSON_HOST` selects a new target.
 
 Power on the original printer at its known address after upgrading so the bridge can learn its UUID. Run `docker compose exec epson diagnose` to check which source matched. If the printer lacks a stable UUID or Bonjour discovery is unavailable, reserve its IP in your router. When the bridge detects a conflicting identity, it pauses an enabled queue and blocks scans until the original printer returns. There can be a delay before detection. A queue you paused yourself stays paused during recovery.

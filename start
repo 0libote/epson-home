@@ -42,8 +42,18 @@ PreserveJobFiles No
 MaxRequestSize 104857600
 SETTINGS
 cupsd -t
+declare -A children=() started=() delay=()
+shutdown() {
+    trap '' TERM INT
+    for pid in "${!children[@]}"; do
+        kill -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null || true
+    done
+    wait
+}
+trap shutdown EXIT
+trap 'exit 0' TERM INT
 cupsd -f &
-scheduler=$!
+children[$!]=cupsd
 for _ in {1..30}; do
     lpstat -r | grep -q 'is running' && break
     sleep 0.2
@@ -66,15 +76,59 @@ if [[ $paused == false ]]; then
         cupsenable Epson
     fi
 fi
-python3 /opt/rename.py &
-renamer=$!
 mkdir -p /tmp/scan
 chown nobody:nogroup /tmp/scan
-setpriv --reuid=nobody --regid=nogroup --clear-groups --no-new-privs \
-    env HOME=/tmp/scan python3 /opt/scan.py &
-scanner=$!
-python3 /opt/device.py watch &
-watcher=$!
-trap 'kill "$scheduler" "$scanner" "$watcher" "$renamer" 2>/dev/null || true' EXIT
-trap 'exit 0' TERM INT
-wait -n "$scheduler" "$scanner" "$watcher" "$renamer"
+
+launch() {
+    local name=$1
+    case $name in
+        rename) setsid python3 /opt/rename.py & ;;
+        scan) setsid setpriv --reuid=nobody --regid=nogroup --clear-groups --no-new-privs \
+            env HOME=/tmp/scan python3 /opt/scan.py & ;;
+        watch) setsid python3 /opt/device.py watch & ;;
+    esac
+    children[$!]=$name
+    started[$name]=$SECONDS
+}
+
+launch rename
+launch scan
+launch watch
+wait_child() {
+    # Bash can retire several jobs at once, leaving only one visible to wait -n.
+    for pid in "${!children[@]}"; do
+        if ! kill -0 "$pid" 2>/dev/null; then
+            wait "$pid"
+            return
+        fi
+    done
+    wait -n -p pid "${!children[@]}"
+}
+
+while true; do
+    status=0
+    wait_child || status=$?
+    name=${children[$pid]}
+    unset 'children[$pid]'
+    # A killed helper can leave a scan or printer command in its session.
+    kill -- "-$pid" 2>/dev/null || true
+    case $name in
+        cupsd) exit "$status" ;;
+        watch-pause)
+            if (( status )); then echo "Could not pause for identity verification" >&2; fi
+            name=watch; status=$watch_status ;;
+        watch)
+            watch_status=$status
+            setsid python3 /opt/device.py pause &
+            children[$!]=watch-pause
+            continue ;;
+        retry-*) launch "${name#retry-}"; continue ;;
+    esac
+
+    if (( SECONDS - started[$name] >= 60 )); then delay[$name]=1; fi
+    seconds=${delay[$name]:-1}
+    echo "$name exited ($status), restarting in ${seconds}s" >&2
+    sleep "$seconds" &
+    children[$!]=retry-$name
+    delay[$name]=$(( seconds * 2 > 30 ? 30 : seconds * 2 ))
+done
