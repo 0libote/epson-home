@@ -159,11 +159,25 @@ def block_printer(saved, state):
         command("cupsdisable", "-r", PAUSE_REASON, "Epson")
 
 
+def can_retarget():
+    queue = command("lpstat", "-p", "Epson")
+    if queue.startswith(("printer Epson is idle.", "printer Epson disabled since")):
+        return True
+    # CUPS reports a processing job even while the IPP backend is still trying to connect.
+    return queue.partition("\n")[2].strip() in {
+        "Unable to locate printer.",
+        "Connecting to printer.",
+        "The printer may not exist or is unavailable at this time.",
+        "The printer is unreachable at this time.",
+    }
+
+
 def recover(state=STATE):
     saved = saved_printer(state)
     host = saved["host"]
     identity = saved.get("uuid")
     devices = None
+    ip = None
     conflict = True
     try:
         ip = printer_ip(host)
@@ -193,11 +207,14 @@ def recover(state=STATE):
         address = find_printer(identity, saved["model"], devices)
         if not address:
             return
-        command("lpadmin", "-p", "Epson", "-v", f"ipp://{address}:631/ipp/print?version=1.1")
-        saved.setdefault("configured", host)
-        saved["host"] = address
-        save_printer(saved, state)
-        print(f"Recovered Epson printer at {address}", flush=True)
+        if address != ip:
+            if not can_retarget():
+                return
+            command("lpadmin", "-p", "Epson", "-v", f"ipp://{address}:631/ipp/print?version=1.1")
+            saved.setdefault("configured", host)
+            saved["host"] = address
+            save_printer(saved, state)
+            print(f"Recovered Epson printer at {address}", flush=True)
     if saved.pop("blocked", False):
         if PAUSE_REASON in command("lpstat", "-p", "Epson", "-l"):
             command("cupsenable", "Epson")
