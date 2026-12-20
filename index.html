@@ -246,10 +246,12 @@ renameForm.onsubmit = async event => {
     saveName.textContent = 'Save name'
   }
 }
+let refreshTimer
 async function refresh() {
   const version = nameVersion
   const control = byId('refresh')
-  if (control.disabled) return
+  if (document.hidden || control.disabled) return
+  clearTimeout(refreshTimer)
   control.disabled = true
   try {
     const response = await fetch('/api/status')
@@ -273,11 +275,19 @@ async function refresh() {
     renderInk(null)
   } finally {
     control.disabled = false
+    if (!document.hidden) refreshTimer = setTimeout(refresh, 60000)
   }
 }
+function resumePolling() {
+  clearTimeout(refreshTimer)
+  if (!document.hidden && !byId('refresh').disabled) refreshTimer = setTimeout(refresh, 0)
+}
+document.addEventListener('visibilitychange', resumePolling)
+window.addEventListener('pageshow', event => {
+  if (event.persisted) resumePolling()
+})
 byId('refresh').onclick = refresh
 refresh()
-setInterval(() => { if (!document.hidden) refresh() }, 60000)
 let previousDownload
 form.onsubmit = async event => {
   event.preventDefault()
