@@ -76,6 +76,8 @@ On a multi-interface host, set the LAN values explicitly. The default follows th
 
 Apply changes with `docker compose up -d --wait`. To upgrade, replace the Compose file with the one from the new release, run `docker compose pull`, then apply changes. To return to a previous version, restore its Compose file and repeat. Preserve your `.env`.
 
+CUPS keeps finished job metadata for 10 minutes so clients can check the final status. It removes the document when the job ends.
+
 Finish pending jobs first. Restarting drops the temporary print spool. `docker compose down` removes the service and preserves the settings volume. To forget the printer and remove the cached scanner installer, use `docker compose down -v` and clear any explicit printer settings before restarting.
 
 ### Printer name and dashboard theme

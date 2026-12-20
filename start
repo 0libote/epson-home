@@ -37,7 +37,7 @@ sed -e "s/^Listen localhost:631/Listen 127.0.0.1:631\nListen $LAN_IP:631/" \
     /usr/share/cups/cupsd.conf.default > /etc/cups/cupsd.conf
 cat >> /etc/cups/cupsd.conf <<SETTINGS
 ServerAlias epson-home.local $LAN_IP
-PreserveJobHistory No
+PreserveJobHistory 600
 PreserveJobFiles No
 MaxRequestSize 104857600
 SETTINGS
