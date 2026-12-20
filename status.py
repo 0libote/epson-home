@@ -87,9 +87,28 @@ def command(*args):
                                    env={**os.environ, "LC_ALL": "C"})
 
 
+PRINTER_REASONS = {
+    "media-jam": "Paper jam",
+    "cover-open": "Cover open",
+    "door-open": "Door open",
+    "media-empty": "Out of paper",
+    "media-needed": "Load paper",
+    "input-tray-missing": "Paper tray missing",
+    "marker-supply-empty": "Out of ink",
+    "output-area-full": "Output tray full",
+}
+
+
 def printer_status(ip):
     output = command("ipptool", "-tv", "-T", "3", f"ipp://{ip}/ipp/print",
                      str(Path(__file__).with_name("printer.test")))
+    reasons = re.search(r"printer-state-reasons \((?:1setOf )?keyword\) = (.+)", output)
+    if reasons:
+        active = {re.sub(r"-(error|warning|report)$", "", value.strip())
+                  for value in reasons[1].split(",")}
+        for reason, label in PRINTER_REASONS.items():
+            if reason in active:
+                return label
     match = re.search(r"printer-state \(enum\) = (idle|processing|stopped)", output)
     if "printer-is-accepting-jobs (boolean) = false" in output:
         return "Not accepting jobs"
@@ -129,6 +148,7 @@ def status():
     with lock:
         if time.monotonic() >= expires:
             cached = snapshot()
+            cached["checked_at"] = time.time()
             expires = time.monotonic() + 10
         return cached
 
