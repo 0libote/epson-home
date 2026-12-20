@@ -21,15 +21,22 @@ busy = Lock()
 page = Path(__file__).with_name("index.html").read_bytes()
 
 
-def scan(mode, dpi, extension):
-    from PIL import Image
-
+def configure_scanner():
     ip = printer_ip()
     (home / "epsonscan2.conf").write_text(f"[Network]\n{ip}\n")
-    data = subprocess.check_output([
+    return ip
+
+
+def scan(ip, mode, dpi):
+    return subprocess.check_output([
         "scanimage", "-d", f"epsonscan2:networkscanner:esci2:network:{ip}",
         "--resolution", dpi, "--scan-area", "A4", "--mode", mode, "--format=jpeg",
     ], timeout=150)
+
+
+def prepare_file(data, dpi, extension):
+    from PIL import Image
+
     with Image.open(BytesIO(data)) as image:
         image.load()
         if extension == "jpg":
@@ -54,6 +61,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
         self.end_headers()
         self.wfile.write(data)
+
+    def scan_error(self, code, outcome):
+        self.send_response(code)
+        self.send_header("X-Scan-Outcome", outcome)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def do_GET(self):
         if not self.allowed():
@@ -103,9 +116,18 @@ class Handler(BaseHTTPRequestHandler):
         if not busy.acquire(False):
             return self.send_error(409)
         try:
-            data = scan(mode, dpi, fmt)
-        except (OSError, subprocess.SubprocessError, ValueError):
-            return self.send_error(503)
+            try:
+                ip = configure_scanner()
+            except (OSError, ValueError):
+                return self.scan_error(503, "not-started")
+            try:
+                data = scan(ip, mode, dpi)
+            except (OSError, subprocess.SubprocessError):
+                return self.scan_error(502, "unknown")
+            try:
+                data = prepare_file(data, dpi, fmt)
+            except (OSError, ValueError):
+                return self.scan_error(500, "file-failed")
         finally:
             busy.release()
         self.reply(data, "application/pdf" if fmt == "pdf" else "image/jpeg", "scan." + fmt)

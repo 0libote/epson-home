@@ -298,28 +298,48 @@ window.addEventListener('pageshow', event => {
 byId('refresh').onclick = refresh
 refresh()
 let previousDownload
+function scanStatus(message) {
+  statusText.textContent = message
+  if (previousDownload) {
+    previousDownload.textContent = 'Download previous scan'
+    statusText.append(' ', previousDownload)
+  }
+}
 form.onsubmit = async event => {
   event.preventDefault()
   const options = new URLSearchParams(new FormData(form))
   button.disabled = true
-  statusText.textContent = 'Scanning… Keep this tab open.'
+  scanStatus('Scanning… Keep this tab open.')
+  let failure = 'Scan status unknown. Check the scanner before starting another scan.'
   try {
     const response = await fetch('/scan', {method:'POST', headers:{'X-Scan':'1'}, body:options})
-    if (response.status === 409) {
-      statusText.textContent = 'Another scan is in progress. Try again shortly.'
-      return
+    if (response.status === 409) return scanStatus('Another scan is in progress. Try again shortly.')
+    if (!response.ok) {
+      const outcome = response.headers.get('X-Scan-Outcome')
+      if (outcome === 'not-started') return scanStatus('Scan did not start. Check the printer connection and try again.')
+      if (outcome === 'file-failed') return scanStatus('Scan finished, but the file could not be created. Scanning again will rescan the page.')
+      return scanStatus(failure)
     }
-    if (!response.ok) throw Error()
+    const format = options.get('format')
+    const mime = format === 'pdf' ? 'application/pdf' : 'image/jpeg'
+    if (response.status !== 200 || response.headers.get('Content-Type') !== mime) return scanStatus(failure)
+    failure = 'Scan finished, but the download failed. Scanning again will rescan the page.'
+    const blob = await response.blob()
+    if (!blob.size) return scanStatus(failure)
     const file = document.createElement('a')
-    if (previousDownload) URL.revokeObjectURL(previousDownload)
-    file.href = URL.createObjectURL(await response.blob())
-    previousDownload = file.href
-    file.download = 'scan.' + options.get('format')
+    file.href = URL.createObjectURL(blob)
+    file.download = 'scan.' + format
     file.textContent = 'Download again'
+    if (previousDownload) URL.revokeObjectURL(previousDownload.href)
+    previousDownload = file
     statusText.replaceChildren('Scan complete. ', file)
-    file.click()
+    try {
+      file.click()
+    } catch {
+      statusText.replaceChildren('Scan complete. Download manually. ', file)
+    }
   } catch {
-    statusText.textContent = 'Scan failed. Check the printer is on and connected, then try again.'
+    scanStatus(failure)
   } finally {
     button.disabled = false
     refresh()
