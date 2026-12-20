@@ -253,8 +253,10 @@ async function refresh() {
   if (document.hidden || control.disabled) return
   clearTimeout(refreshTimer)
   control.disabled = true
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 30000)
   try {
-    const response = await fetch('/api/status')
+    const response = await fetch('/api/status', {signal:controller.signal})
     if (!response.ok) throw Error()
     const data = await response.json()
     byId('model').textContent = data.model ? 'Epson ' + data.model : 'Epson Home'
@@ -274,6 +276,7 @@ async function refresh() {
     byId('updated').textContent = 'Check your network and refresh.'
     renderInk(null)
   } finally {
+    clearTimeout(timeout)
     control.disabled = false
     if (!document.hidden) refreshTimer = setTimeout(refresh, 60000)
   }
