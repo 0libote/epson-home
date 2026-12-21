@@ -32,6 +32,17 @@ class RecoveryTests(unittest.TestCase):
             mock.start()
             self.addCleanup(mock.stop)
 
+    @patch("device.command", return_value="enabled since")
+    def test_watcher_exit_blocks_only_verifiable_targets(self, command):
+        with patch("device.STATE", self.state), patch("device.saved_printer", return_value=self.saved):
+            device.main("pause")
+            self.assertTrue(status.saved_printer(self.state)["blocked"])
+            command.assert_any_call("cupsdisable", "-r", device.PAUSE_REASON, "Epson")
+            command.reset_mock()
+            self.saved.pop("uuid")
+            device.main("pause")
+            command.assert_not_called()
+
     @patch("device.command")
     def test_ipp_identity(self, command):
         model = "printer-make-and-model (textWithoutLanguage) = EPSON XP-2200 Series\n"

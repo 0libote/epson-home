@@ -161,7 +161,7 @@ def block_printer(saved, state):
     if not saved.get("blocked"):
         saved["blocked"] = True
         save_printer(saved, state)
-        print("Printer identity changed. Waiting for the saved device.", flush=True)
+        print("Waiting to verify the saved printer identity.", flush=True)
     if "enabled since" in command("lpstat", "-p", "Epson").partition("\n")[0]:
         command("cupsdisable", "-r", PAUSE_REASON, "Epson")
         # Stopping an active job can erase the reason. Only repair our own fresh pause.
@@ -246,6 +246,11 @@ def main(action):
         for key in ("LAN_IP", "LAN_CIDR", "LAN_INTERFACE"):
             print(env[key])
         return
+    if action == "pause":
+        saved = saved_printer()
+        if saved.get("uuid"):
+            block_printer(saved, STATE)
+        return
     if action == "watch":
         return watch()
     drivers = profiles(command("/usr/lib/cups/driver/escpr", "list"))
@@ -262,7 +267,7 @@ def main(action):
         if saved_printer().get("blocked"):
             print(PAUSE_REASON)
     else:
-        raise ValueError("Expected network, models, discover or select")
+        raise ValueError("Expected network, models, discover, select, pause or watch")
 
 
 if __name__ == "__main__":
