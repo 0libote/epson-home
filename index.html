@@ -223,12 +223,17 @@ dialog.oncancel = event => { if (saveName.disabled) event.preventDefault() }
 dialog.onclose = () => renameForm.reset()
 renameForm.onsubmit = async event => {
   event.preventDefault()
+  if (saveName.disabled) return
   const options = new URLSearchParams(new FormData(renameForm))
   saveName.disabled = byId('cancelName').disabled = true
   renameError.textContent = ''
   saveName.textContent = 'Saving…'
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 10000)
   try {
-    const response = await fetch('/api/name', {method:'POST', headers:{'X-Rename':'1'}, body:options})
+    const response = await fetch('/api/name', {
+      method:'POST', headers:{'X-Rename':'1'}, body:options, signal:controller.signal
+    })
     if (response.status === 400) {
       renameError.textContent = 'Use a printable name up to 50 UTF-8 bytes.'
       byId('newName').focus()
@@ -242,6 +247,7 @@ renameForm.onsubmit = async event => {
   } catch {
     renameError.textContent = 'Could not confirm the change. Refresh to check the printer name, then try again.'
   } finally {
+    clearTimeout(timeout)
     saveName.disabled = byId('cancelName').disabled = false
     saveName.textContent = 'Save name'
   }
