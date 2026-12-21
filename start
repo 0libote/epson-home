@@ -50,16 +50,22 @@ for _ in {1..30}; do
 done
 model=${device[2]}
 display_name=$(python3 /opt/rename.py current)
+paused=false
+if LC_ALL=C lpstat -p Epson 2>/dev/null | grep -q '^printer Epson disabled since '; then
+    paused=true
+fi
 lpadmin -p Epson -D "$display_name" -L Home -m "$model" \
     -v "ipp://$EPSON_HOST:631/ipp/print?version=1.1" \
     -o printer-is-shared=true -o PageSize=A4 -o printer-error-policy=retry-job
 lpadmin -d Epson
-if [[ -n ${device[3]:-} ]]; then
-    cupsdisable -r "${device[3]}" Epson
-else
-    cupsenable Epson
+if [[ $paused == false ]]; then
+    cupsaccept Epson
+    if [[ -n ${device[3]:-} ]]; then
+        cupsdisable -r "${device[3]}" Epson
+    else
+        cupsenable Epson
+    fi
 fi
-cupsaccept Epson
 python3 /opt/rename.py &
 renamer=$!
 mkdir -p /tmp/scan

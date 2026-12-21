@@ -150,13 +150,23 @@ def find_printer(identity, expected_model, devices):
     return matches[0] if len(matches) == 1 else None
 
 
+def pause_reason():
+    queue = command("lpstat", "-p", "Epson", "-l")
+    header, _, reason = queue.partition("\n")
+    if header.startswith("printer Epson disabled since "):
+        return reason.strip()
+
+
 def block_printer(saved, state):
     if not saved.get("blocked"):
         saved["blocked"] = True
         save_printer(saved, state)
         print("Printer identity changed. Waiting for the saved device.", flush=True)
-    if "enabled since" in command("lpstat", "-p", "Epson"):
+    if "enabled since" in command("lpstat", "-p", "Epson").partition("\n")[0]:
         command("cupsdisable", "-r", PAUSE_REASON, "Epson")
+        # Stopping an active job can erase the reason. Only repair our own fresh pause.
+        if pause_reason() == "reason unknown":
+            command("cupsdisable", "-r", PAUSE_REASON, "Epson")
 
 
 def can_retarget():
@@ -216,7 +226,7 @@ def recover(state=STATE):
             save_printer(saved, state)
             print(f"Recovered Epson printer at {address}", flush=True)
     if saved.pop("blocked", False):
-        if PAUSE_REASON in command("lpstat", "-p", "Epson", "-l"):
+        if pause_reason() == PAUSE_REASON:
             command("cupsenable", "Epson")
         save_printer(saved, state)
 

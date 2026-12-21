@@ -10,6 +10,9 @@ from test_device import LIST
 
 MODEL = "XP-2200 Series"
 UUID = "12345678-1234-5678-9abc-123456789abc"
+DISABLED = "printer Epson disabled since Sun Dec 20 21:04:53 2026 -\n\t"
+OWNED = DISABLED + device.PAUSE_REASON
+UNKNOWN = DISABLED + "reason unknown"
 OLD = "192.168.50.25"
 NEW = "192.168.50.26"
 IDLE = "printer Epson is idle.  enabled since Sunday"
@@ -102,18 +105,26 @@ class RecoveryTests(unittest.TestCase):
     @patch("device.discover", return_value=[])
     @patch("device.identify")
     def test_identity_conflict_and_return(self, identify, discover, command):
-        for enabled in [True, False]:
+        for responses, pauses, resumes in [
+            (["enabled since", "", OWNED, OWNED, ""], 1, True),
+            (["enabled since", "", UNKNOWN, "", OWNED, ""], 2, True),
+            ([UNKNOWN, UNKNOWN], 0, False),
+            ([DISABLED + "manual", DISABLED + "manual"], 0, False),
+            (["enabled since", "", OWNED, DISABLED + "manual " + device.PAUSE_REASON], 1, False),
+        ]:
             command.reset_mock()
-            command.side_effect = ["enabled since", "", device.PAUSE_REASON, ""] if enabled else ["disabled", "manual"]
+            command.side_effect = responses
             identify.side_effect = [(MODEL, "other"), (MODEL, UUID)]
             device.recover(self.state)
+            self.assertNotIn(call("cupsenable", "Epson"), command.mock_calls)
             with patch("status.saved_printer", return_value=status.saved_printer(self.state)):
                 with self.assertRaises(OSError):
                     status.printer_ip()
             device.recover(self.state)
             self.assertEqual(status.saved_printer(self.state), self.saved)
-            self.assertEqual(call("cupsdisable", "-r", device.PAUSE_REASON, "Epson") in command.mock_calls, enabled)
-            self.assertEqual(call("cupsenable", "Epson") in command.mock_calls, enabled)
+            pause = call("cupsdisable", "-r", device.PAUSE_REASON, "Epson")
+            self.assertEqual(command.mock_calls.count(pause), pauses)
+            self.assertEqual(call("cupsenable", "Epson") in command.mock_calls, resumes)
 
     @patch("device.discover", return_value=[])
     @patch("device.identify", side_effect=[(MODEL, None), ("ET-2850", UUID), (MODEL, UUID)])
