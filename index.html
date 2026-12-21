@@ -274,7 +274,7 @@ async function refresh() {
     byId('queueState').textContent = data.queue + count
     renderInk(data.ink)
     form.hidden = !data.scan
-    byId('updated').textContent = 'Checked at ' + new Date().toLocaleTimeString()
+    byId('updated').textContent = 'Checked at ' + new Date(data.checked_at * 1000).toLocaleTimeString()
   } catch {
     byId('printer').textContent = 'Status unavailable'
     byId('printer').classList.add('warn')

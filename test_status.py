@@ -23,6 +23,36 @@ class StatusTests(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 status.validate({**self.env, "PRINTER_NAME": name})
 
+    @patch("status.command")
+    def test_printer_reasons(self, command):
+        for reasons, expected in (("(keyword) = media-empty-warning", "Out of paper"),
+                                  ("(keyword) = media-needed", "Load paper"),
+                                  ("(1setOf keyword) = media-low-warning,media-jam-error", "Paper jam"),
+                                  ("(keyword) = cover-open-report", "Cover open"),
+                                  ("(keyword) = none", "Idle"),
+                                  ("(keyword) = vendor-private", "Idle")):
+            with self.subTest(reasons=reasons):
+                command.return_value = f"printer-state (enum) = idle\nprinter-state-reasons {reasons}"
+                self.assertEqual(status.printer_status("fixture"), expected)
+        command.return_value = "printer-state (enum) = stopped\nprinter-is-accepting-jobs (boolean) = false"
+        self.assertEqual(status.printer_status("fixture"), "Not accepting jobs")
+
+    @patch("status.cached", None)
+    @patch("status.expires", 0)
+    @patch("status.snapshot", side_effect=[{}, {}])
+    @patch("status.time")
+    def test_checked_at_tracks_snapshot(self, clock, snapshot):
+        clock.monotonic.return_value = 10
+        clock.time.return_value = 1000
+        self.assertEqual(status.status()["checked_at"], 1000)
+        clock.monotonic.return_value = 16
+        clock.time.return_value = 1006
+        self.assertEqual(status.status()["checked_at"], 1000)
+        clock.monotonic.return_value = 20
+        clock.time.return_value = 1010
+        self.assertEqual(status.status()["checked_at"], 1010)
+        self.assertEqual(snapshot.call_count, 2)
+
     def test_ink(self):
         def tank(color, amount):
             return (f"<li class='tank'><div style='background:linear-gradient(to top, "
