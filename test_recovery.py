@@ -12,6 +12,9 @@ MODEL = "XP-2200 Series"
 UUID = "12345678-1234-5678-9abc-123456789abc"
 OLD = "192.168.50.25"
 NEW = "192.168.50.26"
+IDLE = "printer Epson is idle.  enabled since Sunday"
+PRINTING = "printer Epson now printing Epson-1.  enabled since Sunday"
+MOVE = call("lpadmin", "-p", "Epson", "-v", f"ipp://{NEW}:631/ipp/print?version=1.1")
 
 
 class RecoveryTests(unittest.TestCase):
@@ -35,12 +38,43 @@ class RecoveryTests(unittest.TestCase):
             self.assertEqual(device.identify(OLD), ("EPSON " + MODEL, expected))
 
     @patch("device.command")
+    @patch("device.discover", return_value=[{"ip": OLD}])
+    @patch("device.identify", side_effect=[TimeoutError, (MODEL, UUID)] * 2)
+    def test_timeout_at_same_endpoint_leaves_queue_and_host_alone(self, identify, discover, command):
+        for host in (OLD, "epson.local"):
+            saved = dict(self.saved, host=host)
+            device.save_printer(saved, self.state)
+            with patch("device.printer_ip", return_value=OLD):
+                device.recover(self.state)
+            self.assertEqual(status.saved_printer(self.state), saved)
+        command.assert_not_called()
+
+    @patch("device.command")
+    @patch("device.discover", return_value=[{"ip": NEW}])
+    @patch("device.identify", side_effect=[TimeoutError, (MODEL, UUID)] * 2)
+    def test_move_waits_for_print_to_finish(self, identify, discover, command):
+        command.side_effect = [PRINTING + "\n\tWaiting for job to complete.", IDLE, ""]
+        device.recover(self.state)
+        command.assert_called_once_with("lpstat", "-p", "Epson")
+        self.assertEqual(status.saved_printer(self.state), self.saved)
+        device.recover(self.state)
+        self.assertEqual(command.call_args, MOVE)
+        self.assertEqual(status.saved_printer(self.state)["host"], NEW)
+
+    @patch("device.command", return_value=PRINTING + "\n\tThe printer is unreachable at this time.")
+    @patch("device.discover", return_value=[{"ip": NEW}])
+    @patch("device.identify", side_effect=[TimeoutError, (MODEL, UUID)])
+    def test_move_recovers_job_waiting_for_connection(self, identify, discover, command):
+        device.recover(self.state)
+        self.assertEqual(command.call_args, MOVE)
+        self.assertEqual(status.saved_printer(self.state)["host"], NEW)
+
+    @patch("device.command", return_value=IDLE)
     @patch("device.discover", return_value=[{"ip": "192.168.50.27"}, {"ip": NEW}])
     @patch("device.identify", side_effect=[TimeoutError, (MODEL, "other"), (MODEL, UUID)])
     def test_move_survives_restart_and_updates_scanner(self, identify, discover, command):
         device.recover(self.state)
-        command.assert_called_once_with("lpadmin", "-p", "Epson", "-v",
-                                        f"ipp://{NEW}:631/ipp/print?version=1.1")
+        self.assertEqual(command.call_args_list, [call("lpstat", "-p", "Epson"), MOVE])
         self.assertEqual(device.select(OLD, "", device.profiles(LIST), self.state)[0], NEW)
         with patch("status.saved_printer", return_value=status.saved_printer(self.state)):
             self.assertEqual(status.printer_ip(), NEW)
@@ -56,7 +90,7 @@ class RecoveryTests(unittest.TestCase):
             self.assertEqual(status.saved_printer(self.state), self.saved)
         command.assert_not_called()
 
-    @patch("device.command", side_effect=OSError)
+    @patch("device.command", side_effect=[IDLE, OSError])
     @patch("device.discover", return_value=[{"ip": NEW}])
     @patch("device.identify", side_effect=[TimeoutError, (MODEL, UUID)])
     def test_queue_failure_keeps_previous_address(self, identify, discover, command):
@@ -95,6 +129,7 @@ class RecoveryTests(unittest.TestCase):
     @patch("device.identify")
     def test_learn_bonjour_then_recover(self, identify, discover, command):
         device.save_printer(dict(host=OLD, model=MODEL), self.state)
+        command.return_value = IDLE
         record = {"model": MODEL, "uuid": UUID}
         discover.side_effect = [[dict(record, ip=OLD)], [], [dict(record, ip=NEW)]]
         identify.side_effect = [(MODEL, None), (MODEL, None), TimeoutError, ("EPSON " + MODEL, None)]
@@ -105,8 +140,7 @@ class RecoveryTests(unittest.TestCase):
         command.assert_not_called()
         self.assertEqual(status.saved_printer(self.state), expected)
         device.recover(self.state)
-        command.assert_called_once_with("lpadmin", "-p", "Epson", "-v",
-                                        f"ipp://{NEW}:631/ipp/print?version=1.1")
+        self.assertEqual(command.call_args_list, [call("lpstat", "-p", "Epson"), MOVE])
         self.assertEqual(status.saved_printer(self.state), dict(expected, configured=OLD, host=NEW))
         self.assertEqual(discover.call_count, 3)
 
